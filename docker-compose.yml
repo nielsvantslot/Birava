@@ -16,7 +16,7 @@ services:
       NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY}
       NEXT_PUBLIC_FORCE_SW_IN_DEV: ${NEXT_PUBLIC_FORCE_SW_IN_DEV:-}
     command: >
-      sh -c "if [ ! -d node_modules ] || [ ! -f node_modules/.install-stamp ] || [ package-lock.json -nt node_modules/.install-stamp ]; then npm install && touch node_modules/.install-stamp; fi &&
+      sh -c "if [ ! -d node_modules ] || [ ! -f node_modules/.install-stamp ] || [ package-lock.json -nt node_modules/.install-stamp ]; then npm ci && touch node_modules/.install-stamp; fi &&
       npm run prisma:generate &&
       npm run db:migrate &&
       npm run dev -- --hostname 0.0.0.0 --port 3000"
@@ -71,7 +71,7 @@ services:
   # gets its own node_modules volume since Alpine/Debian native binaries
   # (e.g. sharp) aren't interchangeable with birava-app's.
   playwright:
-    image: mcr.microsoft.com/playwright:v1.61.1-jammy
+    image: mcr.microsoft.com/playwright:v1.64.0-jammy
     container_name: birava-playwright
     profiles: ["test"]
     working_dir: /app
@@ -81,8 +81,10 @@ services:
     environment:
       NODE_ENV: development
       DATABASE_URL: postgresql://birava:birava@db-test:5432/birava_test?schema=public
+      # As in CI, which has no .env: the specs that need the service worker register it themselves.
+      NEXT_PUBLIC_FORCE_SW_IN_DEV: ""
     command: >
-      sh -c "npm install &&
+      sh -c "npm ci &&
       npx prisma migrate deploy &&
       npm run test:e2e"
     volumes:
