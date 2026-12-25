@@ -76,6 +76,19 @@ describe("drinkController revalidation scope", () => {
     expect(revalidatePath).not.toHaveBeenCalledWith("/crews", "layout");
   });
 
+  it("addDrink refuses a check-in queued under another account, and never passes the check to the command", async () => {
+    const checkin = { drinkName: "IPA", drinkType: "Beer" as const, venue: null, lat: null, lng: null, photoUrl: null, photoLqip: null };
+    const id = "00000000-0000-4000-8000-00000000000a";
+
+    expect(await addDrink({ ...checkin, expectedUserId: "00000000-0000-4000-8000-00000000000b" })).toMatchObject({ code: "CONFLICT" });
+    expect(createDrinkEntry).not.toHaveBeenCalled();
+
+    getCurrentUser.mockResolvedValue({ ...USER, id });
+    createDrinkEntry.mockResolvedValue({ id: "entry-1", revalidatedPaths: [] });
+    expect((await addDrink({ ...checkin, expectedUserId: id })).error).toBeUndefined();
+    expect(createDrinkEntry.mock.calls[0]![1]).not.toHaveProperty("expectedUserId");
+  });
+
   it("editDrink and deleteDrink each scope to their own command's reported session path", async () => {
     updateDrinkEntry.mockResolvedValue({ revalidatedPaths: ["/sessions/session-2"] });
     deleteDrinkEntry.mockResolvedValue({ revalidatedPaths: ["/sessions/session-3"] });

@@ -8,9 +8,18 @@ on:
     branches: [dev, staging, main]
   workflow_dispatch:
 
+# A newer push to a pull request makes the older run pointless; runs on the long-lived branches always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     services:
       postgres:

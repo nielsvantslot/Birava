@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { PhotoUploadPreparer, PhotoMetadataStripFailedError } from "@/modules/photo-upload/client";
 import { showToast } from "@/components/ui/toast-pill";
 import { DRINK_PHOTO_MAX_DIMENSION, DRINK_PHOTO_MAX_UPLOAD_BYTES, drinkPhotoUploadEndpoints } from "@/modules/media/domain/photoUploadConfig";
+import { UploadOwner } from "@/modules/checkins/client/UploadOwner";
 import type { PendingCheckinPhoto } from "@/modules/checkins/client/pendingCheckins";
 import type { DrinkEntry } from "@/lib/types";
 import { PhotoPreUploadTracker } from "./PhotoPreUploadTracker";
@@ -31,6 +32,12 @@ export function usePhotoAttachment({
 }) {
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(initialPreview);
+  // True from picking a photo until it is converted/compressed and attached.
+  // Submitting in between would save the check-in without it.
+  const [isPreparing, setIsPreparing] = useState(false);
+  // Identifies the latest pick, so one that was replaced, removed or left
+  // behind while still being prepared never attaches itself afterwards.
+  const [picks] = useState(() => ({ latest: 0 }));
   const [tracker] = useState(() => new PhotoPreUploadTracker());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const endpoints = () => drinkPhotoUploadEndpoints(userId, supportsDirectUpload);
@@ -65,9 +72,10 @@ export function usePhotoAttachment({
     window.addEventListener("pagehide", onPageHide);
     return () => {
       window.removeEventListener("pagehide", onPageHide);
+      picks.latest++;
       tracker.discard(true);
     };
-  }, [tracker]);
+  }, [tracker, picks]);
 
   const resetFileInput = () => {
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -78,15 +86,24 @@ export function usePhotoAttachment({
     if (!file) return;
 
     tracker.discard(true);
+    const pick = ++picks.latest;
+    setIsPreparing(true);
 
     let prepared: File, previewUrl: string | null;
     try {
       ({ file: prepared, previewUrl } = await PhotoUploadPreparer.prepare(file, PHOTO_COMPRESS_CONFIG, supportsDirectUpload));
     } catch (err) {
+      if (pick !== picks.latest) return;
+      setIsPreparing(false);
       showToast(err instanceof PhotoMetadataStripFailedError ? err.message : "Couldn't process this photo. Try a different one.");
       resetFileInput();
       return;
     }
+    if (pick !== picks.latest) {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      return;
+    }
+    setIsPreparing(false);
     // Checked here, the moment the photo is picked, rather than at submit —
     // client-side compression usually keeps this from ever firing, but when
     // it does, the user should hear about it before filling in the rest of
@@ -106,6 +123,8 @@ export function usePhotoAttachment({
   };
 
   const clearPhotoUi = () => {
+    picks.latest++;
+    setIsPreparing(false);
     setPhotoFile(null);
     setPhotoPreview(null);
     resetFileInput();
@@ -136,12 +155,13 @@ export function usePhotoAttachment({
   const photoForQueue = async (): Promise<PendingCheckinPhoto> => {
     const file = photoFile;
     if (!file) return { kind: "none" };
-    // Use the pre-upload only if it actually already resolved successfully.
+    // Use the pre-upload only if it actually already resolved successfully, and
+    // under this account (another tab may have signed in as someone else).
     // Anything else (still in flight, or it resolved with an error) falls
     // back to the raw bytes, which flushPendingCheckins will upload fresh
     // when it syncs this entry.
     const cached = tracker.readyResultFor(file);
-    if (cached && !("error" in cached)) {
+    if (cached && !("error" in cached) && UploadOwner.owns(cached.url, userId)) {
       tracker.discard(false); // consumed — don't delete it
       return { kind: "uploaded", url: cached.url, lqip: cached.lqip };
     }
@@ -160,6 +180,7 @@ export function usePhotoAttachment({
   return {
     photoFile,
     photoPreview,
+    isPreparing,
     fileInputRef,
     handlePhotoChange,
     handleRemovePhoto,

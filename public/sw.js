@@ -17,9 +17,9 @@
   _CacheNames.NAV = `birava-nav-${_CacheNames.VERSION}`;
   _CacheNames.RSC = `birava-rsc-${_CacheNames.VERSION}`;
   // Avatars and check-in photos (/api/avatars/*, /api/photos/*) are the one
-  // auth-gated content that's safe to serve cache-first: each is immutable at
-  // its URL (an edit swaps in a new one — CLAUDE.md's "Image pipeline"), so
-  // there's no staleness risk the way there is for a page. Kept separate from
+  // auth-gated content that's safe to serve cache-first, provided the URL
+  // carries a version token (RequestClassifier.isVersionedMedia): without one
+  // the same URL can show a newer file. Kept separate from
   // STATIC so it can be cleared independently on sign-out.
   _CacheNames.MEDIA = `birava-media-${_CacheNames.VERSION}`;
   _CacheNames.OFFLINE_URL = "/offline";
@@ -56,6 +56,14 @@
     }
     static isMediaAsset(url) {
       return url.pathname.startsWith("/api/avatars/") || url.pathname.startsWith("/api/photos/");
+    }
+    /** Avatars and photos keep their path when the file behind it is replaced; only a `v` token (lib/utils.ts's StoredUrlVersion) pins the content. */
+    static isVersionedMedia(url) {
+      return _RequestClassifier.isMediaAsset(url) && url.searchParams.has("v");
+    }
+    /** The edit form is prefilled from its page, so a stale copy would write old values (and a deleted photo) back on save. */
+    static mustBeFresh(url) {
+      return url.pathname === "/log" && url.searchParams.has("edit");
     }
     /** A real navigation or client-side RSC transition to an app route: server-rendered and auth-sensitive. */
     static isPageContent(url, ownOrigin) {
@@ -112,10 +120,11 @@
     if (!data) return;
     if (data.type === "INVALIDATE_PAGES" && Array.isArray(data.urls)) {
       const keys = data.urls.map((u) => RequestClassifier.pageCacheKey(u));
+      const evict = (cache) => Promise.all(keys.map((key) => cache.delete(key, { ignoreSearch: true })));
       event.waitUntil(
         Promise.all([
-          caches.open(CacheNames.RSC).then((cache) => Promise.all(keys.map((key) => cache.delete(key)))),
-          caches.open(CacheNames.NAV).then((cache) => Promise.all(keys.map((key) => cache.delete(key))))
+          caches.open(CacheNames.RSC).then(evict),
+          caches.open(CacheNames.NAV).then(evict)
         ])
       );
       return;
@@ -166,14 +175,15 @@
     if (RequestClassifier.isMediaAsset(url)) {
       event.respondWith(
         caches.match(event.request, { cacheName: CacheNames.MEDIA }).then((cached) => {
-          if (cached) return cached;
-          return fetch(event.request).then((response) => {
+          if (cached && RequestClassifier.isVersionedMedia(url)) return cached;
+          const fresh = fetch(event.request).then((response) => {
             if (response.ok) {
               const clone = response.clone();
               caches.open(CacheNames.MEDIA).then((cache) => cache.put(event.request, clone));
             }
             return response;
           });
+          return cached ? fresh.catch(() => cached) : fresh;
         })
       );
       return;
@@ -182,6 +192,12 @@
     if (isPageContent) {
       const rsc = RequestClassifier.isRscRequest(event.request.headers, url);
       const cacheKey = RequestClassifier.pageCacheKey(url);
+      if (RequestClassifier.mustBeFresh(url)) {
+        if (!rsc) {
+          event.respondWith(fetch(event.request).catch(() => caches.match(CacheNames.OFFLINE_URL)));
+        }
+        return;
+      }
       if (rsc) {
         event.respondWith(
           caches.match(cacheKey, { cacheName: CacheNames.RSC }).then((cached) => {

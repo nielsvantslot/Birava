@@ -51,10 +51,22 @@ function toMemberInputs(
   }));
 }
 
+/**
+ * A private crew's code is for its owner and admins only. Decided here, where
+ * the crew is read, so no page or API response can hand it to a plain member.
+ */
+function shareableInviteCode(
+  crew: { inviteCode: string; visibility: "PUBLIC" | "PRIVATE" },
+  viewerRole: CrewRole
+): string | null {
+  return crew.visibility === "PUBLIC" || viewerRole !== "MEMBER" ? crew.inviteCode : null;
+}
+
 export type CrewSummary = {
   id: string;
   name: string;
-  inviteCode: string;
+  /** Null when this viewer may not share it, see shareableInviteCode. */
+  inviteCode: string | null;
   memberCount: number;
   rank: number | null;
   closed: boolean;
@@ -96,7 +108,7 @@ export async function getCrewSummariesForUser(
     return {
       id: m.group.id,
       name: m.group.name,
-      inviteCode: m.group.inviteCode,
+      inviteCode: shareableInviteCode(m.group, m.role),
       memberCount: m.group.members.length,
       rank: rank > 0 ? rank : null,
       closed: !!m.group.closedAt,
@@ -124,7 +136,8 @@ export type BannedCrewMember = {
 export type CrewDetail = {
   id: string;
   name: string;
-  inviteCode: string;
+  /** Null when this viewer may not share it, see shareableInviteCode. */
+  inviteCode: string | null;
   createdAt: string; // ISO
   closedAt: string | null; // ISO
   ownerId: string;
@@ -164,7 +177,12 @@ async function getRecentCrewSessions(
   // pragmatic mitigation, not a full fix — a per-member-fair pagination
   // would need getSessionsForUserIds itself to support a per-user limit,
   // which it doesn't today.
-  const sessions = await getSessionsForUserIds(members.map((m) => m.userId), { limit: 50 });
+  const sessions = await getSessionsForUserIds(members.map((m) => m.userId), {
+    limit: 50,
+    // In the query, not only in the filter below: otherwise a crew closed 50
+    // sessions ago would fetch nothing but sessions the filter throws away.
+    startedAtOrBefore: closedAt ?? undefined,
+  });
   return sessions
     .filter((s) => {
       const joined = joinedAt.get(s.userId);
@@ -214,7 +232,7 @@ export async function getCrewDetailForViewer(
   return {
     id: crew.id,
     name: crew.name,
-    inviteCode: crew.inviteCode,
+    inviteCode: shareableInviteCode(crew, viewer.role),
     createdAt: crew.createdAt.toISOString(),
     closedAt: crew.closedAt ? crew.closedAt.toISOString() : null,
     ownerId: crew.ownerId,
@@ -228,7 +246,8 @@ export async function getCrewDetailForViewer(
       isDeveloper: m.user.isDeveloper,
       role: m.role,
     })),
-    bannedMembers: bans.map((b) => ({
+    // Only the owner can lift a removal, so only the owner is told who was removed.
+    bannedMembers: (viewer.role === "OWNER" ? bans : []).map((b) => ({
       userId: b.userId,
       username: b.user.username,
       avatarUrl: b.user.avatarUrl,

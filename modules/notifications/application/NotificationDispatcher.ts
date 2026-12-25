@@ -26,6 +26,10 @@ const PREFERENCE_KEY_BY_TYPE: Record<NotificationType, NotificationPreferenceKey
   SESSION_REMINDER: "notifySessionReminder",
 };
 
+const DAY_SECONDS = 24 * 60 * 60;
+/** "Your session is still open" is untrue once the session has closed; web-push would otherwise hold it for 4 weeks. */
+const REMINDER_TTL_SECONDS = 60 * 60;
+
 /**
  * Writes the notification rows for a batch of events, then sends push to the
  * recipients whose settings allow it. The in-app Notification row is always
@@ -70,7 +74,13 @@ export class NotificationDispatcher {
     await Promise.allSettled(
       pushAllowed.map((e) => {
         const { message, href } = describeNotification(e.type, e);
-        return this.push.send(e.userId, { title: "Birava", body: message, url: href, id: e.id });
+        return this.push.send(e.userId, {
+          title: "Birava",
+          body: message,
+          url: href,
+          id: e.id,
+          ttlSeconds: e.type === "SESSION_REMINDER" ? REMINDER_TTL_SECONDS : DAY_SECONDS,
+        });
       })
     );
   }

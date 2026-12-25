@@ -159,6 +159,8 @@ async function main() {
         "--no-privileges",
         "--clean",
         "--if-exists",
+        // All or nothing: a failure halfway must not leave a half-restored target.
+        "--single-transaction",
         `--dbname=${args.target}`,
         "/backup.dump",
       ],

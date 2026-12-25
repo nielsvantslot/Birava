@@ -15,13 +15,19 @@ const checkinFields = {
   photoLqip: nullable(z.string().max(20_000)),
 };
 
-/** `addDrink`: log a check-in. */
+/** Log a check-in. */
 export const createCheckinInput = z.object({
   ...checkinFields,
   /** Client epoch ms for offline-sync; the server clamps it to its trust window. */
   createdAt: z.number().finite().nullish(),
   /** The offline queue's own id, doubling as an idempotency key. */
   clientId: id.nullish(),
+});
+
+/** `addDrink` as the web outbox calls it. Kept out of `createCheckinInput`, which is also the public API's schema. */
+export const addDrinkInput = createCheckinInput.extend({
+  /** The account the check-in was queued under; refused when someone else is signed in by the time it is sent. */
+  expectedUserId: id.nullish(),
 });
 
 /** `editDrink`. */

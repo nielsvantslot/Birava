@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setCrewVisibility, setMemberRole, kickMember, unbanMember } from "@/modules/crews/actions/groupController";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import { showToast } from "@/components/ui/toast-pill";
 import { confirmModal } from "@/components/ui/confirm-modal";
 import { invalidateCachedPages } from "@/lib/swCache";
@@ -62,7 +63,7 @@ export function CrewSettingsPanel({
   const run = (key: string, action: () => Promise<ActionResult>) => {
     setBusyKey(key);
     startTransition(async () => {
-      const result = await action();
+      const result = await ActionCaller.run(action);
       if (result.error) {
         showToast(result.error);
       } else {

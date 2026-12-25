@@ -74,9 +74,22 @@ async function withStore<T>(
   });
 }
 
+/**
+ * Rejects unless the entry is durably stored: callers tell the user "Logged"
+ * on the strength of this, so (unlike the reads) it must never fail quietly.
+ */
 export async function addPendingCheckin(entry: Omit<PendingCheckin, "status"> & { status?: PendingCheckin["status"] }): Promise<void> {
   const full: PendingCheckin = { status: "queued", ...entry };
-  await withStore("readwrite", (store) => store.put(full));
+  const db = await openDb();
+  if (!db) throw new Error("This browser can't store check-ins.");
+
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    // Not the request's own success: a full disk only surfaces as an abort when the transaction commits.
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Saving the check-in was aborted."));
+    tx.objectStore(STORE_NAME).put(full);
+  });
   emitChange();
 }
 
@@ -113,7 +126,7 @@ export async function updatePendingCheckin(
         if (existing) store.put({ ...existing, ...patch });
       };
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { DrinkEntry, DrinkType, DRINK_TYPES } from "@/lib/types";
 import { drinkPhotoSrc, cn } from "@/lib/utils";
+import { CheckinPayloadBuilder } from "@/modules/checkins/client/CheckinPayloadBuilder";
 import { FieldError } from "@/components/ui/field-error";
 import type { Coords } from "./log-form/Models";
 import { useDrinkSuggestions } from "./log-form/use-drink-suggestions";
@@ -202,9 +203,9 @@ export function CheckinForm({
   const photo = usePhotoAttachment({
     userId,
     supportsDirectUpload,
-    initialPreview: editEntry?.photo_url ? drinkPhotoSrc(editEntry.id) : null,
+    initialPreview: editEntry?.photo_url ? drinkPhotoSrc(editEntry.id, undefined, editEntry.photo_url) : null,
   });
-  const { coords, locating, locatingSlow, captureLocation } = useVenueCapture({ editEntry, setVenue });
+  const { coords, locating, locatingSlow, captureLocation, resetLocation } = useVenueCapture({ editEntry, setVenue });
   useFormDirtyTracking(name, venue, photo.photoFile);
 
   const { isPending, error, handleSubmit, handleDelete } = useCheckinSubmit({
@@ -216,6 +217,7 @@ export function CheckinForm({
     onCreated: () => {
       setName("");
       setVenue("");
+      resetLocation();
     },
   });
 
@@ -273,7 +275,7 @@ export function CheckinForm({
         venue={venue}
         onVenueChange={setVenue}
         venueSuggestions={venueSuggestions}
-        coords={coords}
+        coords={CheckinPayloadBuilder.coordsToSave({ venue, coords }, editEntry)}
         locating={locating}
         locatingSlow={locatingSlow}
         onCaptureLocation={() => captureLocation(true)}
@@ -281,14 +283,16 @@ export function CheckinForm({
 
       {error && <FieldError style={{ fontSize: 13.5, marginBottom: 14 }}>{error}</FieldError>}
 
-      <button className="btn btn-primary" type="submit" disabled={isPending}>
+      <button className="btn btn-primary" type="submit" disabled={isPending || photo.isPreparing}>
         {isPending
           ? editing
             ? "Saving…"
             : "Logging…"
-          : editing
-            ? "Save check-in"
-            : "Log drink"}
+          : photo.isPreparing
+            ? "Preparing photo…"
+            : editing
+              ? "Save check-in"
+              : "Log drink"}
       </button>
 
       {editing && (

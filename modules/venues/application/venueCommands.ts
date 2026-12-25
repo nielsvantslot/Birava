@@ -1,5 +1,5 @@
-import { Prisma } from "@prisma/client";
-import { PROXIMITY_THRESHOLD_DEG, venuesMatch } from "@/modules/venues/domain/venueMatching";
+import { Prisma, type Venue } from "@prisma/client";
+import { PROXIMITY_THRESHOLD_DEG, venuesMatch, withinProximity } from "@/modules/venues/domain/venueMatching";
 import { VenueGeoMapper } from "@/lib/mappers/venue/venueGeo";
 
 type Tx = Prisma.TransactionClient;
@@ -27,9 +27,15 @@ type Tx = Prisma.TransactionClient;
  * visit) — gets backfilled onto it here if this call has it. The earlier
  * match was necessarily a best guess with incomplete information; better
  * data narrows it for next time instead of leaving a permanent gap.
+ *
+ * A match on the name alone only counts for a venue this user has logged
+ * before. Venue rows are shared, so matching anyone's "Home" would put one
+ * person's coordinates on another's session map. Where coordinates and name
+ * agree there is nothing to leak: the user is standing there.
  */
 export async function resolveVenueId(
   tx: Tx,
+  userId: string,
   name: string | null,
   lat: number | null,
   lng: number | null
@@ -47,13 +53,13 @@ export async function resolveVenueId(
   }
 
   const candidates = await tx.venue.findMany({ where: { OR: or } });
+  const wanted = { name: trimmed, lat, lng };
+  const matches = candidates
+    .map((row) => ({ row, venue: { name: row.name, ...VenueGeoMapper.toLatLng(row.lat, row.lng) } }))
+    .filter(({ venue }) => venuesMatch(wanted, venue));
 
-  const match = candidates.find((c) =>
-    venuesMatch(
-      { name: trimmed, lat, lng },
-      { name: c.name, ...VenueGeoMapper.toLatLng(c.lat, c.lng) }
-    )
-  );
+  const located = matches.find(({ venue }) => withinProximity(wanted, venue))?.row;
+  const match = located ?? (await findOwnVenue(tx, userId, matches.map(({ row }) => row), lat !== null && lng !== null));
 
   if (match) {
     const updates: { lat?: number; lng?: number; name?: string } = {};
@@ -74,4 +80,20 @@ export async function resolveVenueId(
     data: { name: trimmed, lat, lng },
   });
   return created.id;
+}
+
+/**
+ * The first of these name-only matches the user has logged before. When the
+ * caller is about to add coordinates to a venue that has none, it must be
+ * theirs alone, or their location would appear on other people's check-ins.
+ */
+async function findOwnVenue(tx: Tx, userId: string, venues: Venue[], addsLocation: boolean): Promise<Venue | null> {
+  if (venues.length === 0) return null;
+  return tx.venue.findFirst({
+    where: {
+      id: { in: venues.map((v) => v.id) },
+      entries: { some: { userId }, ...(addsLocation && { none: { userId: { not: userId } } }) },
+    },
+    orderBy: { createdAt: "asc" },
+  });
 }

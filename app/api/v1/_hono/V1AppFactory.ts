@@ -1,4 +1,5 @@
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
+import { HTTPException } from "hono/http-exception";
 import { ApiError } from "@/lib/gateway/ApiError";
 import { ControlFlow } from "@/lib/gateway/ControlFlow";
 import { ErrorEnvelope } from "@/lib/gateway/ErrorEnvelope";
@@ -46,6 +47,10 @@ export class V1AppFactory {
 
     app.onError((error) => {
       if (error instanceof ApiError) return ErrorEnvelope.response(error);
+      // Hono's own refusals (malformed JSON, wrong content type) are the caller's mistake, not a fault of ours.
+      if (error instanceof HTTPException && error.status < 500) {
+        return ErrorEnvelope.response(ApiError.validation("The request body could not be read."));
+      }
       if (ControlFlow.isNextControlFlow(error)) throw error;
       services.logger.error("api v1 handler threw", { error });
       return ErrorEnvelope.internalResponse();

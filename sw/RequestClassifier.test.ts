@@ -33,6 +33,20 @@ describe("RequestClassifier", () => {
     expect(RequestClassifier.isMediaAsset(url("/api/sessions/s1/share-image"))).toBe(false);
   });
 
+  it("trusts a cached media response only when the URL names the stored version", () => {
+    expect(RequestClassifier.isVersionedMedia(url("/api/avatars/u1?v=abc"))).toBe(true);
+    expect(RequestClassifier.isVersionedMedia(url("/api/photos/e1?size=thumb&v=abc"))).toBe(true);
+    expect(RequestClassifier.isVersionedMedia(url("/api/avatars/u1"))).toBe(false);
+    expect(RequestClassifier.isVersionedMedia(url("/api/feed?v=abc"))).toBe(false);
+  });
+
+  it("never serves the edit form from cache, since saving a stale one would undo newer edits", () => {
+    expect(RequestClassifier.mustBeFresh(url("/log?edit=e1"))).toBe(true);
+    expect(RequestClassifier.mustBeFresh(url("/log?edit=e1&_rsc=x"))).toBe(true);
+    expect(RequestClassifier.mustBeFresh(url("/log"))).toBe(false);
+    expect(RequestClassifier.mustBeFresh(url("/dashboard?edit=e1"))).toBe(false);
+  });
+
   it("never caches an API call or another origin as page content", () => {
     expect(RequestClassifier.isPageContent(url("/dashboard"), "https://birava.nl")).toBe(true);
     expect(RequestClassifier.isPageContent(url("/api/feed"), "https://birava.nl")).toBe(false);

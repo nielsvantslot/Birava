@@ -25,7 +25,7 @@ export function Avatar({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={avatarSrc(userId)}
+      src={avatarSrc(userId, avatarUrl)}
       alt={alt ?? username}
       {...(lazy ? { loading: "lazy" as const, decoding: "async" as const } : {})}
     />

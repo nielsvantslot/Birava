@@ -97,4 +97,8 @@ test("share sheet: pre-fetches both variants, swipes between them, shares files-
   const calls = await page.evaluate(() => window.__shareCalls);
   expect(calls).toHaveLength(1);
   expect(calls![0]).toMatchObject({ hasFiles: true, hasText: false, hasTitle: false });
+
+  // Closed after sharing, with keyboard focus back where it came from.
+  await expect(sheet.root()).toBeHidden();
+  await expect(page.getByRole("button", { name: "Share session" })).toBeFocused();
 });

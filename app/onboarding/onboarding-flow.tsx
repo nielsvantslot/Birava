@@ -8,6 +8,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { PushSubscribeToggle } from "@/components/notifications/push-subscribe-toggle";
 import { LocationPermissionToggle } from "@/components/location/location-permission-toggle";
 import { PeopleClient } from "@/components/drink/people-client";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
+import { showToast } from "@/components/ui/toast-pill";
 import { completeOnboarding } from "@/modules/identity/actions/onboardingController";
 
 type Step = {
@@ -77,7 +79,11 @@ export function OnboardingFlow({
 
   const finish = (destination: "/dashboard" | "/log") => {
     startTransition(async () => {
-      await completeOnboarding();
+      const result = await ActionCaller.run(completeOnboarding);
+      if (result.error) {
+        showToast(result.error);
+        return;
+      }
       router.push(destination);
     });
   };

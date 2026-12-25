@@ -4,6 +4,10 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createComment, deleteComment } from "@/modules/social/actions/socialController";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
+import { ProfileRoute } from "@/lib/routes/ProfileRoute";
+import { StalePages } from "@/lib/routes/StalePages";
+import { invalidateCachedPages } from "@/lib/swCache";
 import { showToast } from "@/components/ui/toast-pill";
 import { Avatar } from "@/components/ui/avatar";
 import { UsernameLabel } from "@/components/ui/username-label";
@@ -45,7 +49,7 @@ export function CommentsSection({
     if (!trimmed) return;
 
     startTransition(async () => {
-      const result = await createComment({ sessionId, body: trimmed });
+      const result = await ActionCaller.run(() => createComment({ sessionId, body: trimmed }));
       if (result.error || !result.comment) {
         showToast(result.error ?? "Failed to comment");
         return;
@@ -55,6 +59,7 @@ export function CommentsSection({
       // SocialActs's "N comments" pill (components/drink/social-row.tsx) is
       // a server-fetched count from a sibling Suspense boundary, not local
       // state here — without this it goes stale for the rest of the visit.
+      invalidateCachedPages(StalePages.afterSessionInteraction(sessionId));
       router.refresh();
     });
   };
@@ -63,12 +68,13 @@ export function CommentsSection({
     const prev = comments;
     setComments((c) => c.filter((x) => x.id !== commentId));
     startTransition(async () => {
-      const result = await deleteComment({ commentId });
+      const result = await ActionCaller.run(() => deleteComment({ commentId }));
       if (result.error) {
         setComments(prev);
         showToast(result.error);
         return;
       }
+      invalidateCachedPages(StalePages.afterSessionInteraction(sessionId));
       router.refresh();
     });
   };
@@ -95,12 +101,12 @@ export function CommentsSection({
               {/* prefetch={false} on both: staleTimes.dynamic is 0
                   (next.config.ts), so prefetching every commenter's profile
                   on render is pure waste. */}
-              <Link className="avatar" href={`/profile/${c.username}`} prefetch={false}>
+              <Link className="avatar" href={ProfileRoute.page(c.username)} prefetch={false}>
                 <Avatar userId={c.userId} username={c.username} avatarUrl={c.avatarUrl} />
               </Link>
               <div className="grow">
                 <div className="comment-meta">
-                  <Link href={`/profile/${c.username}`} prefetch={false}>
+                  <Link href={ProfileRoute.page(c.username)} prefetch={false}>
                     <UsernameLabel name={<b>{c.username}</b>} isDeveloper={c.isDeveloper} />
                   </Link>
                   <span>{timeAgo(new Date(c.createdAt), tz)}</span>

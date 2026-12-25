@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { PrismaErrors } from "@/lib/PrismaErrors";
 import { ToggleCheerResultDTO } from "@/lib/dtos";
 import { queueNotifications } from "@/modules/notifications/server/notify";
 
@@ -16,7 +17,8 @@ export async function toggleCheer(
     } else {
       await db.cheer.create({ data: { sessionId, userId } });
     }
-  } catch {
+  } catch (error) {
+    if (PrismaErrors.isMissingReference(error)) return { error: "Session not found" };
     return { error: "Failed to cheer" };
   }
 

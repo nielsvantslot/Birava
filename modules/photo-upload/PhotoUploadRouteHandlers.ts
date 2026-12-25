@@ -1,3 +1,4 @@
+import { PhotoNotFoundError } from "./Errors/PhotoNotFoundError";
 import { PhotoUploadError } from "./Errors/PhotoUploadError";
 import { PhotoUploadRouteError } from "./Errors/PhotoUploadRouteError";
 import type { UploadResultDto } from "./Dto/UploadResultDto";
@@ -9,7 +10,9 @@ import type { IPhotoUploadService } from "./services/IPhotoUploadService";
  * parsed the request: one static method per route this module needs mounted.
  * The host owns authentication, body parsing and the error response shape;
  * these methods own the upload behaviour and throw `PhotoUploadRouteError`
- * for an expected failure.
+ * for an expected failure. Anything else a storage backend throws passes
+ * through untouched: it is a server fault, and answering it as a rejected
+ * photo would tell the client never to retry.
  */
 export class PhotoUploadRouteHandlers {
   /** The plain, single-request upload path: a multipart `file`. */
@@ -33,10 +36,8 @@ export class PhotoUploadRouteHandlers {
     try {
       return await service.processAndStore(input.file, input.ownerId);
     } catch (error) {
-      const message = error instanceof PhotoUploadError
-        ? error.message
-        : "Couldn't read that photo. Try a different file.";
-      throw new PhotoUploadRouteError(400, message);
+      if (error instanceof PhotoUploadError) throw new PhotoUploadRouteError(400, error.message);
+      throw error;
     }
   }
 
@@ -79,7 +80,10 @@ export class PhotoUploadRouteHandlers {
     try {
       return await service.finalizeDirectUpload(input.url, input.ownerId);
     } catch (error) {
-      throw new PhotoUploadRouteError(400, error instanceof PhotoUploadError ? error.message : "Failed to process photo.");
+      // Adapters report any failed read as "not found", and a retry uploads the raw file again anyway.
+      if (error instanceof PhotoNotFoundError) throw new Error("Couldn't read the raw upload back from storage.", { cause: error });
+      if (error instanceof PhotoUploadError) throw new PhotoUploadRouteError(400, error.message);
+      throw error;
     }
   }
 }

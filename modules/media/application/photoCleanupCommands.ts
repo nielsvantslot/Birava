@@ -18,7 +18,7 @@ const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 // Top-level Blob path each service uses (modules/media/domain/photoUploadConfig.ts's
 // drinkPhotoKeyPrefix, modules/media/domain/avatarPhotoConfig.ts's avatarKeyPrefix are both
 // `{this}/${userId}` — listing the bare prefix covers every owner at once).
-const PREFIXES = ["entries-photos/", "avatars/"] as const;
+const PREFIXES = ["entries-photos/", "avatars/", "share-images/"] as const;
 
 // Caps del() attempts per invocation. Each one is a real network round trip
 // to Blob storage, and this route has no cooperative-cancellation signal to
@@ -46,10 +46,10 @@ const MAX_DELETE_ATTEMPTS_PER_PREFIX = Math.floor(MAX_DELETE_ATTEMPTS_PER_RUN / 
  * the client's best-effort discard (log-drink-form.tsx's
  * discardPendingUpload) only fires on explicit in-app actions, not a killed
  * tab or crashed browser, so it can reduce but never eliminate this. This is
- * the backstop: list every blob under the two prefixes drink photos and
- * avatars actually use (modules/media/domain/photoUploadConfig.ts, modules/media/domain/avatarPhotoConfig.ts),
- * and delete whatever isn't referenced by any DrinkEntry.photoUrl or
- * User.avatarUrl and has sat there past the grace period.
+ * the backstop: list every blob under the prefixes drink photos, avatars and
+ * cached share images (modules/sessions/infrastructure/shareImageCache.ts) use (modules/media/domain/photoUploadConfig.ts, modules/media/domain/avatarPhotoConfig.ts),
+ * and delete whatever isn't referenced by any DrinkEntry.photoUrl,
+ * User.avatarUrl or DrinkSession.shareImage*Url and has sat there past the grace period.
  *
  * Meant to run on a schedule (app/api/cron/cleanup-orphaned-blobs/route.ts) —
  * Vercel Blob only, so this is a no-op outside production/staging, where
@@ -67,17 +67,24 @@ export async function cleanupOrphanedBlobs(): Promise<BlobCleanupResultDTO> {
   // — so the null case is excluded with a type guard rather than asserted.
   const isNonNull = <T>(value: T | null): value is T => value !== null;
 
-  const [entryUrls, avatarUrls] = await Promise.all([
+  const [entryUrls, avatarUrls, shareImageUrls] = await Promise.all([
     db.drinkEntry
       .findMany({ where: { photoUrl: { not: null } }, select: { photoUrl: true } })
       .then((rows) => new Set(rows.map((r) => r.photoUrl).filter(isNonNull))),
     db.user
       .findMany({ where: { avatarUrl: { not: null } }, select: { avatarUrl: true } })
       .then((rows) => new Set(rows.map((r) => r.avatarUrl).filter(isNonNull))),
+    db.drinkSession
+      .findMany({
+        where: { OR: [{ shareImageOpaqueUrl: { not: null } }, { shareImageTransparentUrl: { not: null } }] },
+        select: { shareImageOpaqueUrl: true, shareImageTransparentUrl: true },
+      })
+      .then((rows) => new Set(rows.flatMap((r) => [r.shareImageOpaqueUrl, r.shareImageTransparentUrl]).filter(isNonNull))),
   ]);
   const referencedByPrefix: Record<(typeof PREFIXES)[number], Set<string>> = {
     "entries-photos/": entryUrls,
     "avatars/": avatarUrls,
+    "share-images/": shareImageUrls,
   };
 
   let scanned = 0;

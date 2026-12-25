@@ -32,15 +32,26 @@ async function requireOwnedGroup(
   return { group };
 }
 
+/** Shared by create and rename, so neither accepts a name the other refuses. */
+function crewNameError(name: string): string | null {
+  if (name.length < 2) return "Crew name must be at least 2 characters";
+  if (name.length > 50) return "Crew name must be 50 characters or fewer";
+  return null;
+}
+
 export async function createGroup(
   ownerId: string,
   input: CreateGroupDTO
 ): Promise<CreateGroupResultDTO> {
+  const name = input.name.trim();
+  const invalidName = crewNameError(name);
+  if (invalidName) return { error: invalidName };
+
   let group;
   try {
     group = await db.group.create({
       data: {
-        name: input.name.trim(),
+        name,
         inviteCode: generateInviteCode(),
         ownerId,
         members: { create: { userId: ownerId, role: "OWNER" } },
@@ -150,8 +161,8 @@ export async function renameGroup(userId: string, input: RenameGroupDTO): Promis
   if ("error" in found) return found;
 
   const name = input.name.trim();
-  if (name.length < 2) return { error: "Crew name must be at least 2 characters" };
-  if (name.length > 50) return { error: "Crew name must be 50 characters or fewer" };
+  const invalidName = crewNameError(name);
+  if (invalidName) return { error: invalidName };
 
   await db.group.update({ where: { id: input.groupId }, data: { name } });
   return {};
@@ -257,6 +268,10 @@ export async function kickMember(userId: string, input: KickMemberDTO): Promise<
       where: { groupId_userId: { groupId: input.groupId, userId: input.userId } },
       update: { bannedAt: new Date() },
       create: { groupId: input.groupId, userId: input.userId },
+    }),
+    // Accepting an invite lifts a ban, so one sent before the kick must not survive it.
+    db.groupInvite.deleteMany({
+      where: { groupId: input.groupId, invitedUserId: input.userId, status: "PENDING" },
     }),
   ]);
 

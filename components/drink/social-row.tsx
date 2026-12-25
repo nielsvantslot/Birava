@@ -1,9 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { toggleCheer } from "@/modules/social/actions/socialController";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
+import { StalePages } from "@/lib/routes/StalePages";
+import { invalidateCachedPages } from "@/lib/swCache";
 import { showToast } from "@/components/ui/toast-pill";
 import { BeerGlassIcon } from "@/components/drink/beer-glass-icon";
 import { cn } from "@/lib/utils";
@@ -74,6 +77,12 @@ export function SocialActs({
   prefetchShareImage?: boolean;
 }) {
   const [state, setState] = useState({ count, on });
+  // A refreshed page brings newer counts than the ones this card mounted with.
+  const [rendered, setRendered] = useState({ count, on });
+  if (rendered.count !== count || rendered.on !== on) {
+    setRendered({ count, on });
+    setState({ count, on });
+  }
   const [, startTransition] = useTransition();
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
   const [shareVariants, setShareVariants] = useState<ShareVariant[] | null>(null);
@@ -103,16 +112,18 @@ export function SocialActs({
   }, [isOwner, prefetchShareImage, ensureShareFetch]);
 
   const handleCheer = () => {
+    const before = state;
     // Optimistic — settle with the server's answer
     setState((s) => ({ on: !s.on, count: s.count + (s.on ? -1 : 1) }));
     startTransition(async () => {
-      const result = await toggleCheer({ sessionId });
+      const result = await ActionCaller.run(() => toggleCheer({ sessionId }));
       if (result.error || result.count === undefined || result.on === undefined) {
-        setState({ count, on });
+        setState(before);
         if (result.error) showToast(result.error);
         return;
       }
       setState({ count: result.count, on: result.on });
+      invalidateCachedPages(StalePages.afterSessionInteraction(sessionId));
     });
   };
 
@@ -153,44 +164,50 @@ export function SocialActs({
   };
 
   return (
-    <div className="social acts">
-      <button
-        className={cn("act cheer", state.on && "on")}
-        onClick={handleCheer}
-        aria-pressed={state.on}
-        aria-label="Cheers"
-      >
-        <BeerGlassIcon />
-        <span>{state.count}</span> cheers
-      </button>
-      <Link
-        className="act"
-        href={`/sessions/${sessionId}#comments`}
-        aria-label="Comments"
-        scroll={false}
-        prefetch={false}
-      >
-        <svg viewBox="0 0 24 24">
-          <path d="M4 5h16v11H9l-5 4z"></path>
-        </svg>
-        <span>{commentCount}</span> comment{PluralFormatter.suffix(commentCount)}
-      </Link>
-      <button className="act share" onClick={handleShare} aria-label="Share session">
-        <svg viewBox="0 0 24 24">
-          <path d="M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7"></path>
-          <path d="M12 3v13M8 7l4-4 4 4"></path>
-        </svg>
-        Share
-      </button>
+    <>
+      <div className="social acts">
+        <button
+          className={cn("act cheer", state.on && "on")}
+          onClick={handleCheer}
+          aria-pressed={state.on}
+          aria-label="Cheers"
+        >
+          <BeerGlassIcon />
+          <span>{state.count}</span> cheers
+        </button>
+        <Link
+          className="act"
+          href={`/sessions/${sessionId}#comments`}
+          aria-label="Comments"
+          scroll={false}
+          prefetch={false}
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="M4 5h16v11H9l-5 4z"></path>
+          </svg>
+          <span>{commentCount}</span> comment{PluralFormatter.suffix(commentCount)}
+        </Link>
+        <button className="act share" onClick={handleShare} aria-label="Share session">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7"></path>
+            <path d="M12 3v13M8 7l4-4 4 4"></path>
+          </svg>
+          Share
+        </button>
+      </div>
+      {/* Outside .social, whose button rules would strip the sheet's own button styles. */}
       {shareSheetOpen && (
-        <ShareSheet
-          shareText={shareText}
-          sessionId={sessionId}
-          variants={shareVariants}
-          ready={shareReady}
-          onClose={() => setShareSheetOpen(false)}
-        />
+        // Its own boundary: dynamic() has none, so loading the sheet's code would blank the whole feed (and drop focus).
+        <Suspense fallback={null}>
+          <ShareSheet
+            shareText={shareText}
+            sessionId={sessionId}
+            variants={shareVariants}
+            ready={shareReady}
+            onClose={() => setShareSheetOpen(false)}
+          />
+        </Suspense>
       )}
-    </div>
+    </>
   );
 }

@@ -31,9 +31,12 @@ test("a notification's actor avatar renders through the private-blob proxy and a
   // Avatar editing lives on /settings/profile, not /profile itself (which is
   // read-only, same rendering as viewing someone else's profile).
   await page.goto("/settings/profile", { waitUntil: "networkidle" });
+  // The reload below would cancel an upload that is still running.
+  const uploaded = page.waitForResponse((r) => r.url().includes("/api/uploads/avatar") && r.request().method() === "POST");
   await page
     .locator('input[type="file"][accept="image/*"]')
     .setInputFiles(path.join(__dirname, "..", "prisma", "seed-assets", "party-cup.jpg"));
+  expect((await uploaded).ok()).toBe(true);
   // Not just ".avatar img" — that also matches the sidebar rail's own avatar
   // link, which shows the same picture and would make this locator resolve
   // to two elements (strict-mode violation).

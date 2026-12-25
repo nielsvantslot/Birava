@@ -6,6 +6,7 @@ import {
   sessionMinutes,
   sessionTitle,
 } from "@/modules/sessions/domain/sessions";
+import { ProfileRoute } from "@/lib/routes/ProfileRoute";
 import { formatTime, relativeDayTime } from "@/lib/dates";
 import { drinkPhotoSrc } from "@/lib/utils";
 import { PluralFormatter } from "@/lib/format/pluralFormatter";
@@ -92,9 +93,8 @@ export function SessionCard({
   const minutes = sessionMinutes(session);
   const title = sessionTitle(session, tz);
   const heroPhotoId = session.photoIds[0] ?? null;
-  const heroLqip = heroPhotoId
-    ? checkins.find((c) => c.id === heroPhotoId)?.photo_lqip ?? null
-    : null;
+  const heroCheckin = checkins.find((c) => c.id === heroPhotoId);
+  const heroLqip = heroCheckin?.photo_lqip ?? null;
   const routePoints = checkins
     .filter((c) => c.lat != null && c.lng != null)
     .map((c) => ({ lat: c.lat as number, lng: c.lng as number }));
@@ -118,7 +118,7 @@ export function SessionCard({
           these cards at once, and staleTimes.dynamic is 0 (next.config.ts),
           so prefetching every visible card's profile/session link on scroll
           is pure waste. */}
-      <Link className="who" href={`/profile/${session.username}`} prefetch={false}>
+      <Link className="who" href={ProfileRoute.page(session.username)} prefetch={false}>
         <div className="avatar">
           <Avatar userId={session.userId} username={session.username} avatarUrl={session.avatarUrl} />
         </div>
@@ -177,7 +177,7 @@ export function SessionCard({
         <div className={multiVenue || lone ? "card-photo" : "card-photo short"}>
           <div className="card-photo-frame">
             <Image
-              src={drinkPhotoSrc(heroPhotoId)}
+              src={drinkPhotoSrc(heroPhotoId, undefined, heroCheckin?.photo_url)}
               alt={`${title} photo`}
               fill
               sizes="(min-width: 768px) 640px, calc(100vw - 32px)"
@@ -201,7 +201,7 @@ export function SessionCard({
       )}
       {!lone && routePoints.length >= 2 && multiVenue && (
         <Link className="routechip" href={`/sessions/${session.id}`} prefetch={false}>
-          <Minimap points={routePoints} />
+          <Minimap points={routePoints} isSelf={isSelf} />
           <div className="grow">
             <b>
               {session.venues[0]} → {session.venues[session.venues.length - 1]}

@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { queueToast } from "@/components/ui/toast-pill";
 import { clearSessionCaches } from "@/lib/swCache";
 import type { AuthResultDTO } from "@/lib/dtos";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import { ErrorEnvelope } from "@/lib/gateway/ErrorEnvelope";
 
 export default function LoginPage() {
@@ -26,25 +27,29 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
 
-    const response = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
 
-    const result: unknown = await response.json().catch(() => null);
+      const result: unknown = await response.json().catch(() => null);
 
-    if (!response.ok) {
-      setError(ErrorEnvelope.messageFrom(result, "Unable to sign in."));
-      setLoading(false);
-    } else {
-      setLoading(false);
+      if (!response.ok) {
+        setError(ErrorEnvelope.messageFrom(result, "Unable to sign in."));
+        return;
+      }
       if ((result as AuthResultDTO | null)?.cancelledDeletion) {
         queueToast("Account deletion cancelled — welcome back.");
       }
       clearSessionCaches();
       router.push("/dashboard");
       router.refresh();
+    } catch {
+      setError(ActionCaller.FAILED_MESSAGE);
+    } finally {
+      setLoading(false);
     }
   };
 

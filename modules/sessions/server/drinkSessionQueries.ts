@@ -101,20 +101,22 @@ export type SessionCursor = { endedAt: Date; id: string };
  */
 export async function getSessionsForUserIds(
   userIds: string[],
-  options: { limit?: number; before?: SessionCursor } = {}
+  options: { limit?: number; before?: SessionCursor; startedAtOrBefore?: Date } = {}
 ): Promise<DrinkSession[]> {
   if (userIds.length === 0) return [];
 
   const cacheKey =
     [...userIds].sort().join(",") +
     `:${options.limit ?? "all"}` +
-    `:${options.before ? `${options.before.endedAt.toISOString()}_${options.before.id}` : "first"}`;
+    `:${options.before ? `${options.before.endedAt.toISOString()}_${options.before.id}` : "first"}` +
+    `:${options.startedAtOrBefore?.toISOString() ?? "open"}`;
 
   return unstable_cache(
     async () => {
       const rows = await db.drinkSession.findMany({
         where: {
           userId: { in: userIds },
+          ...(options.startedAtOrBefore && { startedAt: { lte: options.startedAtOrBefore } }),
           ...(options.before && {
             OR: [
               { endedAt: { lt: options.before.endedAt } },

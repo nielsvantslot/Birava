@@ -3,6 +3,7 @@ import { FollowButton } from "@/components/drink/follow-button";
 import { Avatar } from "@/components/ui/avatar";
 import { UsernameLabel } from "@/components/ui/username-label";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ProfileRoute } from "@/lib/routes/ProfileRoute";
 import type { UserSummaryDTO } from "@/lib/dtos";
 
 interface UserListProps {
@@ -26,7 +27,7 @@ export function UserList({ users, currentUserId, followingIds, emptyMessage }: U
               prefetching every listed user's profile on render is pure
               waste. */}
           <Link
-            href={`/profile/${u.username}`}
+            href={ProfileRoute.page(u.username)}
             style={{
               display: "flex",
               alignItems: "center",
@@ -52,6 +53,7 @@ export function UserList({ users, currentUserId, followingIds, emptyMessage }: U
           {u.id !== currentUserId && (
             <FollowButton
               targetUserId={u.id}
+              targetUsername={u.username}
               initialIsFollowing={followingIds.has(u.id)}
             />
           )}

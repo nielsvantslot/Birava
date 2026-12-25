@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { sendCrewInvite } from "@/modules/crews/actions/groupController";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import { ApiClient } from "@/lib/gateway/ApiClient";
 import { showToast } from "@/components/ui/toast-pill";
 import { Avatar } from "@/components/ui/avatar";
 import { UsernameLabel } from "@/components/ui/username-label";
 import { EmptyState } from "@/components/ui/empty-state";
+
+const SEARCH_DEBOUNCE_MS = 300;
 
 type Candidate = { userId: string; username: string; avatarUrl: string | null; isDeveloper: boolean };
 type CandidatesResult = { candidates: Candidate[]; total: number; pending: Candidate[] };
@@ -56,6 +59,16 @@ export function CrewInvitePage({
   const [sentTo, setSentTo] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Bumped by every keystroke, so a response for an older search (or an older
+  // search's next page) can't overwrite a newer one's results.
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
 
   const fetchCandidates = (params: { search?: string; offset?: number }) =>
     ApiClient.get<CandidatesResult>(`/api/crews/${crewId}/invite-candidates`, params).catch(() => null);
@@ -63,27 +76,42 @@ export function CrewInvitePage({
   const runSearch = (value: string) => {
     setQuery(value);
     setLoading(true);
-    startTransition(async () => {
-      const result = await fetchCandidates({ search: value.trim() || undefined });
-      setCandidates(result?.candidates ?? []);
-      setTotal(result?.total ?? 0);
-      setLoading(false);
-    });
+    const requestId = ++requestIdRef.current;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      startTransition(async () => {
+        const result = await fetchCandidates({ search: value.trim() || undefined });
+        if (requestIdRef.current !== requestId) return;
+        setLoading(false);
+        if (!result) {
+          showToast("Couldn't search. Check your connection and try again.");
+          return;
+        }
+        setCandidates(result.candidates);
+        setTotal(result.total);
+      });
+    }, SEARCH_DEBOUNCE_MS);
   };
 
   const loadMore = () => {
     setLoadingMore(true);
+    const requestId = requestIdRef.current;
     startTransition(async () => {
       const result = await fetchCandidates({ search: query.trim() || undefined, offset: candidates.length });
-      setCandidates((c) => [...c, ...(result?.candidates ?? [])]);
       setLoadingMore(false);
+      if (requestIdRef.current !== requestId) return;
+      if (!result) {
+        showToast("Couldn't load more. Check your connection and try again.");
+        return;
+      }
+      setCandidates((c) => [...c, ...result.candidates]);
     });
   };
 
   const handleInvite = (candidate: Candidate) => {
     setBusyId(candidate.userId);
     startTransition(async () => {
-      const result = await sendCrewInvite({ groupId: crewId, invitedUserId: candidate.userId });
+      const result = await ActionCaller.run(() => sendCrewInvite({ groupId: crewId, invitedUserId: candidate.userId }));
       if (result.error) {
         showToast(result.error);
       } else {

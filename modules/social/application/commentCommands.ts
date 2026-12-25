@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { CommentMapper } from "@/lib/mappers";
+import { PrismaErrors } from "@/lib/PrismaErrors";
 import { CreateCommentResultDTO, DeleteCommentResultDTO } from "@/lib/dtos";
 import { queueNotifications } from "@/modules/notifications/server/notify";
 import { AUTHOR_SELECT } from "@/modules/identity/server/authorSelect";
@@ -15,10 +16,16 @@ export async function createComment(
   if (!trimmed) return { error: "Comment can't be empty" };
   if (trimmed.length > MAX_COMMENT_LENGTH) return { error: "Comment is too long" };
 
-  const row = await db.comment.create({
-    data: { sessionId, userId, body: trimmed },
-    include: { user: AUTHOR_SELECT },
-  });
+  let row;
+  try {
+    row = await db.comment.create({
+      data: { sessionId, userId, body: trimmed },
+      include: { user: AUTHOR_SELECT },
+    });
+  } catch (error) {
+    if (PrismaErrors.isMissingReference(error)) return { error: "Session not found" };
+    throw error;
+  }
 
   const session = await db.drinkSession.findUnique({ where: { id: sessionId }, select: { userId: true } });
   if (session) {

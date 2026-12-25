@@ -59,15 +59,17 @@ export default async function CrewSettingsPage({
           both block it), so there's nothing to invite with or into. */}
       {canInvite && !isClosed && (
         <>
-          <div className="section">
-            <div className="h-row" style={{ marginBottom: 10 }}>
-              <h3>Invite code</h3>
+          {crew.inviteCode && (
+            <div className="section">
+              <div className="h-row" style={{ marginBottom: 10 }}>
+                <h3>Invite code</h3>
+              </div>
+              <div style={{ marginBottom: isOwner ? 12 : 0 }}>
+                <CopyCodeChip code={crew.inviteCode} />
+              </div>
+              {isOwner && <RegenerateInviteCodeButton crewId={crew.id} />}
             </div>
-            <div style={{ marginBottom: isOwner ? 12 : 0 }}>
-              <CopyCodeChip code={crew.inviteCode} />
-            </div>
-            {isOwner && <RegenerateInviteCodeButton crewId={crew.id} />}
-          </div>
+          )}
 
           <div className="section">
             <NavActionRow

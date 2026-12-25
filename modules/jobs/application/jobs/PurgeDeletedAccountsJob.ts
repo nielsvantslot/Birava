@@ -9,6 +9,8 @@ export class PurgeDeletedAccountsJob implements IJob {
 
   async run(): Promise<JobResult> {
     const { processed, failed } = await purgeExpiredDeletedAccounts();
+    // Erasure is a legal obligation: an account that fails every day must turn the run (and the health check) red.
+    if (failed > 0) throw new Error(`${failed} account(s) could not be erased (${processed} erased)`);
     return { rowsProcessed: processed, summary: { processed, failed } };
   }
 }

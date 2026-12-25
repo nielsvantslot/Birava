@@ -50,6 +50,8 @@ export function describeNotification(
   content: NotificationContent
 ): { message: string; href: string } {
   const actor = content.actorUsername ?? "Someone";
+  // Usernames may contain any character, a slash or question mark included.
+  const profileHref = `/profile/${encodeURIComponent(actor)}`;
 
   switch (type) {
     case "CHEER":
@@ -57,7 +59,7 @@ export function describeNotification(
     case "COMMENT":
       return { message: `${actor} commented on your session`, href: `/sessions/${content.entryId}#comments` };
     case "FOLLOW":
-      return { message: `${actor} started following you`, href: `/profile/${actor}` };
+      return { message: `${actor} started following you`, href: profileHref };
     case "CREW_JOIN":
       return { message: `${actor} joined ${content.groupName}`, href: `/crews/${content.groupId}` };
     case "CREW_CHECKIN":
@@ -73,7 +75,7 @@ export function describeNotification(
       // Not /crews/[id]: the invitee isn't a member yet, so that page would
       // 404 for them until they accept — the notifications list renders
       // accept/decline actions inline instead of relying on this link.
-      return { message: `${actor} invited you to join ${content.groupName}`, href: `/profile/${actor}` };
+      return { message: `${actor} invited you to join ${content.groupName}`, href: profileHref };
     case "SESSION_REMINDER":
       // Fires only while the session (modules/sessions/domain/sessions.ts's SESSION_GAP_MS) is
       // still open. content.entryId holds the session id, same convention

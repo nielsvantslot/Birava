@@ -4,16 +4,22 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { UserCheck, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
+import { StalePages } from "@/lib/routes/StalePages";
+import { invalidateCachedPages } from "@/lib/swCache";
+import { showToast } from "@/components/ui/toast-pill";
 import { followUser, unfollowUser } from "@/modules/social/actions/socialController";
 
 interface FollowButtonProps {
   targetUserId: string;
+  targetUsername: string;
   initialIsFollowing: boolean;
   className?: string;
 }
 
 export function FollowButton({
   targetUserId,
+  targetUsername,
   initialIsFollowing,
   className,
 }: FollowButtonProps) {
@@ -25,17 +31,17 @@ export function FollowButton({
     const next = !isFollowing;
     setIsFollowing(next); // optimistic
     startTransition(async () => {
-      try {
-        if (next) {
-          await followUser({ targetUserId });
-        } else {
-          await unfollowUser({ targetUserId });
-        }
-        // Refresh so the server-rendered follower/following counts update.
-        router.refresh();
-      } catch {
-        setIsFollowing(!next); // revert on error
+      const result = await ActionCaller.run(() =>
+        next ? followUser({ targetUserId }) : unfollowUser({ targetUserId })
+      );
+      if (result.error) {
+        setIsFollowing(!next);
+        showToast(result.error);
+        return;
       }
+      // Refresh so the server-rendered follower/following counts update.
+      invalidateCachedPages(StalePages.afterFollowChange(targetUsername));
+      router.refresh();
     });
   };
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dayNumber,
   formatDate,
+  formatMemberSince,
   formatTime,
   isValidTimeZone,
   localParts,
@@ -92,5 +93,13 @@ describe("timeAgo", () => {
 describe("formatDate", () => {
   it("formats an absolute date", () => {
     expect(formatDate(new Date("2026-06-01T12:00:00.000Z"), "UTC")).toBe("1 Jun 2026");
+  });
+});
+
+describe("formatMemberSince", () => {
+  it("uses the viewer's month, not the server's", () => {
+    const justBeforeMidnightUtc = "2026-08-31T23:30:00.000Z";
+    expect(formatMemberSince(justBeforeMidnightUtc, "UTC")).toBe("August 2026");
+    expect(formatMemberSince(justBeforeMidnightUtc, "Europe/Amsterdam")).toBe("September 2026");
   });
 });

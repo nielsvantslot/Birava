@@ -135,10 +135,10 @@ describe("social actions", () => {
     const me = await signedInUser();
     const other = await fixtures.createUser();
 
-    expect(await followUser({ targetUserId: other.id })).toBeUndefined();
+    expect(await followUser({ targetUserId: other.id })).toEqual({});
     expect(await db.follow.count({ where: { followerId: me.id } })).toBe(1);
 
-    expect(await unfollowUser({ targetUserId: other.id })).toBeUndefined();
+    expect(await unfollowUser({ targetUserId: other.id })).toEqual({});
     expect(await db.follow.count({ where: { followerId: me.id } })).toBe(0);
 
     expect(await followUser({ targetUserId: "nope" })).toMatchObject({ code: "VALIDATION_FAILED" });

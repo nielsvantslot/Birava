@@ -145,6 +145,19 @@ describe("createDrinkEntry session placement", () => {
     expect(notifications[0]!.entryId).toBe(survivorId);
   });
 
+  it("keeps the later session's name when only that one was named", async () => {
+    const user = await fixtures.createUser();
+    const actor = { username: user.username, avatarUrl: user.avatarUrl };
+    const base = Date.now() - 2 * DAY;
+    const a = await createAt(user.id, actor, base);
+    const b = await createAt(user.id, actor, base + 6 * HOUR);
+    await db.drinkSession.update({ where: { id: b.sessionId }, data: { name: "Birthday" } });
+
+    await createAt(user.id, actor, base + 3 * HOUR);
+
+    expect((await db.drinkSession.findUniqueOrThrow({ where: { id: a.sessionId } })).name).toBe("Birthday");
+  });
+
   it("dedupes a cheer when the same user cheered both sessions being merged", async () => {
     const user = await fixtures.createUser();
     const actor = { username: user.username, avatarUrl: user.avatarUrl };
@@ -247,6 +260,28 @@ describe("createDrinkEntry backdating trust window", () => {
 });
 
 describe("deleteDrinkEntry session recomputation", () => {
+  it("splits even when the later cluster starts with the check-in the session took its id from", async () => {
+    const user = await fixtures.createUser();
+    const actor = { username: user.username, avatarUrl: user.avatarUrl };
+    const base = Date.now() - 2 * DAY;
+
+    // `anchor` is logged first, so the session's permanent id is anchor's id;
+    // both backdated check-ins then join in front of it.
+    const anchor = await createAt(user.id, actor, base);
+    const middle = await createAt(user.id, actor, base - 3 * HOUR);
+    const first = await createAt(user.id, actor, base - 5 * HOUR);
+    expect(first.sessionId).toBe(anchor.id);
+
+    const result = await deleteDrinkEntry(user.id, { id: middle.id });
+
+    expect(result.error).toBeUndefined();
+    const firstAfter = await db.drinkEntry.findUniqueOrThrow({ where: { id: first.id } });
+    const anchorAfter = await db.drinkEntry.findUniqueOrThrow({ where: { id: anchor.id } });
+    expect(firstAfter.sessionId).toBe(anchor.id);
+    expect(anchorAfter.sessionId).not.toBe(anchor.id);
+    expect(await db.drinkSession.count({ where: { userId: user.id } })).toBe(2);
+  });
+
   it("deletes the session row when its only entry is removed", async () => {
     const owner = await fixtures.createUser();
     const entry = await fixtures.createDrinkEntry(owner.id);

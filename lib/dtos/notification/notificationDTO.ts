@@ -10,4 +10,6 @@ export class NotificationDTO {
   declare createdAt: string;
   /** CREW_INVITE only: the GroupInvite id (entryId repurposed), for accept/decline. */
   declare inviteId: string | null;
+  /** CREW_INVITE only: where that invite stands. Null when it no longer exists (the crew was deleted). */
+  declare inviteStatus: "PENDING" | "ACCEPTED" | "DECLINED" | null;
 }

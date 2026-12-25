@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { showToast } from "@/components/ui/toast-pill";
+import { useDialog } from "@/components/ui/use-dialog";
 import { cn } from "@/lib/utils";
 
 export type ShareVariant = {
@@ -37,6 +38,7 @@ export function ShareSheet({
 }) {
   const [index, setIndex] = useState(0);
   const [sharing, setSharing] = useState(false);
+  const dialogRef = useDialog(onClose);
   const trackRef = useRef<HTMLDivElement>(null);
 
   const handleScroll = () => {
@@ -107,9 +109,12 @@ export function ShareSheet({
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="share-sheet"
         role="dialog"
         aria-modal="true"
+        aria-label="Share session"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sheet-handle" />

@@ -37,6 +37,9 @@ class PhotoUploadRejectedError extends Error {
   }
 }
 
+type FlushOptions = { silent?: boolean };
+type FlushRequest = { userId: string; options: FlushOptions };
+
 type ResolvedPhoto = { url: string | null; lqip: string | null };
 
 /**
@@ -49,7 +52,7 @@ type ResolvedPhoto = { url: string | null; lqip: string | null };
  */
 export class OutboxFlusher {
   private flushing = false;
-  private rerunRequested = false;
+  private rerun: FlushRequest | null = null;
 
   constructor(
     private readonly storage: IOutboxStorage,
@@ -71,26 +74,35 @@ export class OutboxFlusher {
    * mid-pass, a manual retry flipping a failed entry back to "queued"), so
    * dropping it outright would strand that change until the next external
    * trigger — on an otherwise-healthy connection, that reads as a check-in
-   * stuck in "Queued" for no reason. `rerunRequested` makes the in-flight call
+   * stuck in "Queued" for no reason. `rerun` makes the in-flight call
    * run one more full pass immediately after it finishes instead, so
    * overlapping calls still never run concurrently but their work never just
-   * gets lost either.
+   * gets lost either. That pass is for whoever asked last: the person signed
+   * in may have changed while the running one was busy.
    */
-  async flush(userId: string, options: { silent?: boolean } = {}): Promise<void> {
+  async flush(userId: string, options: FlushOptions = {}): Promise<void> {
     if (this.flushing) {
-      this.rerunRequested = true;
+      this.rerun = { userId, options };
       return;
     }
     this.flushing = true;
 
     try {
-      do {
-        this.rerunRequested = false;
-        await this.runOnePass(userId, options);
-      } while (this.rerunRequested);
+      let next: FlushRequest | null = { userId, options };
+      while (next) {
+        await this.runOnePass(next.userId, next.options);
+        next = this.takeRerun();
+      }
     } finally {
       this.flushing = false;
+      this.rerun = null;
     }
+  }
+
+  private takeRerun(): FlushRequest | null {
+    const rerun = this.rerun;
+    this.rerun = null;
+    return rerun;
   }
 
   /**
@@ -156,7 +168,7 @@ export class OutboxFlusher {
   private async sendOne(entry: PendingCheckin, photo: ResolvedPhoto, options: { silent?: boolean }): Promise<void> {
     try {
       const result = await this.withTimeout(
-        this.sender.send({ ...entry.payload, photoUrl: photo.url, photoLqip: photo.lqip, createdAt: entry.createdAt, clientId: entry.id })
+        this.sender.send({ ...entry.payload, photoUrl: photo.url, photoLqip: photo.lqip, createdAt: entry.createdAt, clientId: entry.id, userId: entry.userId })
       );
       if (!result.ok) {
         // The limiter or an upstream service said "not now", not "no": keep it queued for the next trigger.

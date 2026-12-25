@@ -46,7 +46,7 @@ export class DrinkEntryFixtureFactory implements IDrinkEntryFixtureFactory {
       });
     }
 
-    const venueId = await resolveVenueId(this.db, overrides.venue ?? null, overrides.lat ?? null, overrides.lng ?? null);
+    const venueId = await resolveVenueId(this.db, userId, overrides.venue ?? null, overrides.lat ?? null, overrides.lng ?? null);
 
     return this.db.drinkEntry.create({
       data: {

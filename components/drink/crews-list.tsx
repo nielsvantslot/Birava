@@ -36,8 +36,8 @@ export function CrewsList({ crews }: CrewsListProps) {
             </span>
           </div>
           {/* A closed crew stops accepting new members (joinGroup blocks it),
-              so showing the code that no longer works is misleading. */}
-          {!crew.closed && <span className="code">{crew.inviteCode}</span>}
+              so showing the code that no longer works is misleading. No code means the viewer may not share it. */}
+          {crew.inviteCode && !crew.closed && <span className="code">{crew.inviteCode}</span>}
         </Link>
       ))}
     </>

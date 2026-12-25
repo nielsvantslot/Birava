@@ -1,6 +1,10 @@
+import { PrismaErrors } from "@/lib/PrismaErrors";
+import { ApiError } from "@/lib/gateway/ApiError";
 import { randomUUID } from "crypto";
 import type { DrinkEntry as DrinkEntryRow, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { BestEffort } from "@/lib/logging/BestEffort";
+import { LoggerFactory } from "@/lib/logging/LoggerFactory";
 import { newlyEarnedAchievements } from "@/modules/achievements/domain/achievements";
 import { SESSION_GAP_MS, MAX_BACKDATE_MS } from "@/modules/sessions/domain/sessions";
 import { getUserTimeZone } from "@/lib/timezone";
@@ -9,6 +13,7 @@ import { shareImageCache } from "@/modules/sessions";
 import { getFollowerIds } from "@/modules/social/server/followQueries";
 import { queueNotifications, type NotificationEvent } from "@/modules/notifications/server/notify";
 import { resolveVenueId } from "@/modules/venues";
+import { VENUE_SELECT } from "@/modules/venues/server/venueSelect";
 import {
   ActionResultDTO,
   AddDrinkResultDTO,
@@ -18,6 +23,9 @@ import {
 } from "@/lib/dtos";
 
 type Tx = Prisma.TransactionClient;
+
+const logger = LoggerFactory.create("checkins");
+const afterCommit = new BestEffort(logger);
 
 /**
  * createDrinkEntry is a "use server" action — createdAt is attacker-supplied
@@ -62,8 +70,9 @@ async function mergeSessions(
   // FK (frozen-at-write-time by design) so it can't violate a constraint
   // either way, but leaving it pointed at a session that's about to stop
   // existing would 404 an otherwise-valid link.
-  const [loser, cheerRows] = await Promise.all([
+  const [loser, survivor, cheerRows] = await Promise.all([
     tx.drinkSession.findUniqueOrThrow({ where: { id: loserId } }),
+    tx.drinkSession.findUniqueOrThrow({ where: { id: survivorId }, select: { name: true } }),
     tx.cheer.findMany({
       where: { sessionId: { in: [loserId, survivorId] } },
       select: { sessionId: true, userId: true },
@@ -96,7 +105,7 @@ async function mergeSessions(
       : null,
     tx.drinkSession.update({
       where: { id: survivorId },
-      data: { endedAt: loser.endedAt, ...CLEAR_SHARE_IMAGE_CACHE },
+      data: { endedAt: loser.endedAt, name: survivor.name ?? loser.name, ...CLEAR_SHARE_IMAGE_CACHE },
     }),
   ]);
 
@@ -111,6 +120,17 @@ async function mergeSessions(
     (url): url is string => !!url
   );
   return { sessionId: survivorId, isNewSession: false, orphanedShareImageUrls };
+}
+
+/**
+ * A new session takes its anchor check-in's id, unless that id is already a
+ * session's. A session keeps its id for good, even after its anchor is no
+ * longer the first check-in in it (backdating) or has left it (a split), so
+ * the anchor's id can be in use and reusing it would fail the whole write.
+ */
+async function mintSessionId(tx: Tx, anchorEntryId: string): Promise<string> {
+  const taken = await tx.drinkSession.findUnique({ where: { id: anchorEntryId }, select: { id: true } });
+  return taken ? randomUUID() : anchorEntryId;
 }
 
 /**
@@ -180,8 +200,9 @@ async function assignSessionForNewEntry(
     return { sessionId, isNewSession: false, orphanedShareImageUrls: [] };
   }
 
-  await tx.drinkSession.create({ data: { id: entryId, userId, startedAt: createdAt, endedAt: createdAt } });
-  return { sessionId: entryId, isNewSession: true, orphanedShareImageUrls: [] };
+  const sessionId = await mintSessionId(tx, entryId);
+  await tx.drinkSession.create({ data: { id: sessionId, userId, startedAt: createdAt, endedAt: createdAt } });
+  return { sessionId, isNewSession: true, orphanedShareImageUrls: [] };
 }
 
 type AchievementBaselineRow = {
@@ -191,16 +212,18 @@ type AchievementBaselineRow = {
   venue: { name: string | null } | null;
 };
 
+type CreatedEntry = DrinkEntryRow & { venue: { name: string | null } | null };
+
 type CreateTxResult =
   | {
-      entry: DrinkEntryRow;
+      entry: CreatedEntry;
       before: AchievementBaselineRow[];
       isNewSession: boolean;
       orphanedShareImageUrls: string[];
       replay: false;
     }
   | {
-      entry: DrinkEntryRow;
+      entry: CreatedEntry;
       before: [];
       isNewSession: false;
       orphanedShareImageUrls: [];
@@ -291,7 +314,10 @@ async function insertCheckin(
   // as clientId and get back a "replay" of that entry — discarding their
   // own submitted drink/venue/photo with no error, and describing
   // someone else's row as if it were their own.
-  const existingEntry = await tx.drinkEntry.findFirst({ where: { id: entryId, userId } });
+  const existingEntry = await tx.drinkEntry.findFirst({
+    where: { id: entryId, userId },
+    include: { venue: VENUE_SELECT },
+  });
   if (existingEntry) {
     return {
       entry: existingEntry,
@@ -304,7 +330,7 @@ async function insertCheckin(
 
   const before = await readAchievementBaseline(tx, userId, createdAt);
   const assignment = await assignSessionForNewEntry(tx, userId, entryId, createdAt);
-  const venueId = await resolveVenueId(tx, input.venue, input.lat, input.lng);
+  const venueId = await resolveVenueId(tx, userId, input.venue, input.lat, input.lng);
   const entry = await tx.drinkEntry.create({
     data: {
       id: entryId,
@@ -317,6 +343,7 @@ async function insertCheckin(
       photoLqip: input.photoLqip,
       createdAt,
     },
+    include: { venue: VENUE_SELECT },
   });
   return {
     entry,
@@ -357,8 +384,9 @@ async function collectCreateEvents(
     }))
   );
 
+  // A closed crew no longer counts check-ins, so its members aren't told about them either.
   const memberships = await db.groupMember.findMany({
-    where: { userId },
+    where: { userId, group: { closedAt: null } },
     select: { groupId: true, group: { select: { name: true } } },
   });
   if (memberships.length > 0) {
@@ -387,6 +415,10 @@ async function collectCreateEvents(
   return events;
 }
 
+async function removeShareImages(urls: string[]): Promise<void> {
+  await afterCommit.run("share image cleanup", () => Promise.all(urls.map((url) => shareImageCache.remove(url))));
+}
+
 const INVALID_PHOTO_ERROR = "That photo isn't valid. Pick it again.";
 
 export async function createDrinkEntry(
@@ -410,12 +442,14 @@ export async function createDrinkEntry(
   let result: CreateTxResult;
   try {
     result = await db.$transaction((tx) => insertCheckin(tx, userId, entryId, createdAt, input));
-    if (result.orphanedShareImageUrls.length > 0) {
-      await Promise.all(result.orphanedShareImageUrls.map((url) => shareImageCache.remove(url)));
-    }
-  } catch {
-    return { error: "Failed to save check-in." };
+  } catch (error) {
+    logger.error("saving a check-in failed", { userId, error });
+    // The id is taken by someone else's check-in: no retry will ever change that.
+    if (PrismaErrors.isUniqueViolation(error)) return { error: "Failed to save check-in." };
+    // With a code, not a bare `{ error }`: the offline queue must see "not now" and retry, not give the check-in up.
+    throw ApiError.upstream("Failed to save check-in.");
   }
+  await removeShareImages(result.orphanedShareImageUrls);
   const { entry: created, before, isNewSession } = result;
 
   // A replay of an already-committed create: achievements/notifications
@@ -432,20 +466,19 @@ export async function createDrinkEntry(
     drink_type: e.drinkType,
     venue: e.venue?.name ?? null,
   }));
-  // Built from `input.venue` (the name string, not `created`) since `created`
-  // comes back from `tx.drinkEntry.create` with no venue include — Prisma
-  // silently returns `undefined` for a relation that isn't included, which
-  // would otherwise make a check-in's own new venue invisible to the
-  // achievement diff that's supposed to just-unlock on it.
+  // The stored venue's name, not the typed one: "café gollem" resolves to the
+  // existing "Café Gollem", and the achievement rules compare names exactly.
   const afterEntry = {
     user_id: created.userId,
     created_at: created.createdAt.toISOString(),
     drink_type: created.drinkType,
-    venue: input.venue,
+    venue: created.venue?.name ?? null,
   };
   const newlyEarned = newlyEarnedAchievements(beforeEntries, afterEntry, tz);
 
-  queueNotifications(await collectCreateEvents(userId, actor, created.sessionId, isNewSession, newlyEarned));
+  await afterCommit.run("queueing check-in notifications", async () =>
+    queueNotifications(await collectCreateEvents(userId, actor, created.sessionId, isNewSession, newlyEarned))
+  );
 
   return {
     achievementUnlocked: newlyEarned.length > 0,
@@ -482,7 +515,7 @@ export async function updateDrinkEntry(
       });
       if (!current) return null;
 
-      const venueId = await resolveVenueId(tx, input.venue, input.lat, input.lng);
+      const venueId = await resolveVenueId(tx, userId, input.venue, input.lat, input.lng);
       await tx.drinkEntry.updateMany({
         where: { id: input.id, userId },
         data: {
@@ -504,12 +537,14 @@ export async function updateDrinkEntry(
     });
     if (!result) return { error: "Check-in not found" };
     existing = result;
-  } catch {
+  } catch (error) {
+    logger.error("updating a check-in failed", { userId, entryId: input.id, error });
     return { error: "Failed to update check-in." };
   }
 
-  if (existing.photoUrl && existing.photoUrl !== input.photoUrl) {
-    await drinkPhotoService.remove(existing.photoUrl, userId);
+  const replacedPhotoUrl = existing.photoUrl;
+  if (replacedPhotoUrl && replacedPhotoUrl !== input.photoUrl) {
+    await afterCommit.run("replaced photo cleanup", () => drinkPhotoService.remove(replacedPhotoUrl, userId));
   }
 
   return { revalidatedPaths: [`/sessions/${existing.sessionId}`] };
@@ -568,7 +603,7 @@ async function reclusterSessionAfterDelete(
   });
 
   for (const cluster of rest) {
-    const newSessionId = cluster[0]!.id;
+    const newSessionId = await mintSessionId(tx, cluster[0]!.id);
     // A freshly created row — no cache to invalidate.
     await tx.drinkSession.create({
       data: {
@@ -619,16 +654,16 @@ export async function deleteDrinkEntry(
     if (!result) return {};
     entry = result.entry;
     orphanedShareImageUrls = result.orphanedShareImageUrls;
-  } catch {
+  } catch (error) {
+    logger.error("deleting a check-in failed", { userId, entryId: input.id, error });
     return { error: "Failed to delete check-in." };
   }
 
-  if (entry.photoUrl) {
-    await drinkPhotoService.remove(entry.photoUrl, userId);
+  const deletedPhotoUrl = entry.photoUrl;
+  if (deletedPhotoUrl) {
+    await afterCommit.run("deleted photo cleanup", () => drinkPhotoService.remove(deletedPhotoUrl, userId));
   }
-  if (orphanedShareImageUrls.length > 0) {
-    await Promise.all(orphanedShareImageUrls.map((url) => shareImageCache.remove(url)));
-  }
+  await removeShareImages(orphanedShareImageUrls);
 
   return { revalidatedPaths: [`/sessions/${entry.sessionId}`] };
 }

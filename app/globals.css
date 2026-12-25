@@ -180,7 +180,7 @@ html {
 }
 .btn-primary { background: var(--accent); color: var(--accent-ink); }
 .btn-ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--line); }
-.btn-danger { background: var(--destructive); color: #fff; }
+.btn-danger { background: #cf3339; color: #fff; } /* --destructive is too light under white text */
 .btn:disabled { opacity: 0.6; cursor: default; }
 .btn:focus-visible, .tabs button:focus-visible, .nav a:focus-visible,
 input:focus-visible, .chip:focus-visible, .switch:focus-visible {
@@ -246,16 +246,17 @@ input:focus-visible, .chip:focus-visible, .switch:focus-visible {
 }
 .switch {
   flex: none; width: 46px; height: 27px; border-radius: 999px; border: none;
-  background: var(--surface-2); position: relative; cursor: pointer; padding: 0;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--ink-dim);
+  position: relative; cursor: pointer; padding: 0;
   transition: background 0.15s ease;
 }
 .switch::after {
   content: ""; position: absolute; top: 3px; left: 3px; width: 21px; height: 21px;
-  border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  transition: transform 0.15s ease;
+  border-radius: 50%; background: var(--ink-dim);
+  transition: transform 0.15s ease, background 0.15s ease;
 }
-.switch.on { background: var(--accent); }
-.switch.on::after { transform: translateX(19px); }
+.switch.on { background: var(--accent); box-shadow: none; }
+.switch.on::after { transform: translateX(19px); background: var(--surface); }
 .switch:disabled { opacity: 0.5; cursor: default; }
 
 /* Photo: full-bleed-ish */
@@ -322,6 +323,7 @@ input:focus-visible, .chip:focus-visible, .switch:focus-visible {
 }
 .rowmark svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .rowmark.ach { color: var(--honey); }
+.rowmark.other { color: var(--ink); }
 
 /* ---- profile ---- */
 .profile-head { display: flex; align-items: center; gap: 16px; padding: 20px 16px; }
@@ -352,6 +354,7 @@ input:focus-visible, .chip:focus-visible, .switch:focus-visible {
 .modal-card h3 { font-family: var(--serif); font-size: 19px; font-weight: 600; letter-spacing: 0; }
 .modal-card p { font-size: 14px; color: var(--ink-dim); line-height: 1.45; margin-top: 6px; }
 .modal-card .field { margin-top: 14px; margin-bottom: 0; }
+[role="dialog"]:focus { outline: none; }
 .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
 .modal-actions .btn { width: auto; flex: 1; padding: 13px; font-size: 15px; }
 
@@ -692,8 +695,8 @@ input:focus-visible, .chip:focus-visible, .switch:focus-visible {
 .ach-card .prog { margin-top: 11px; height: 5px; border-radius: 3px; background: #20241b; overflow: hidden; }
 .ach-card .prog i { display: block; height: 100%; background: var(--honey); border-radius: 3px; }
 .ach-card .pt { font-size: 11px; color: var(--ink-dim); margin-top: 6px; font-variant-numeric: tabular-nums; }
-.ach-card.locked { opacity: 0.5; }
-.ach-card.locked .ac-ic { color: var(--ink-dim); }
+.ach-card.locked b { color: var(--ink-dim); }
+.ach-card.locked .ac-ic { color: var(--ink-dim); opacity: 0.6; }
 .ach-card.locked .prog i { background: var(--ink-dim); }
 
 /* ---- achievement badge strip: compact summary on /profile, not the full

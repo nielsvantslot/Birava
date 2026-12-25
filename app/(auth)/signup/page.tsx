@@ -10,6 +10,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { clearSessionCaches } from "@/lib/swCache";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import { ErrorEnvelope } from "@/lib/gateway/ErrorEnvelope";
 
 export default function SignupPage() {
@@ -32,47 +33,57 @@ export default function SignupPage() {
 
     setLoading(true);
 
-    const response = await fetch("/api/signup", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        username,
-        email,
-        password,
-      }),
-    });
+    let accountCreated = false;
+    try {
+      const response = await fetch("/api/signup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          username,
+          email,
+          password,
+        }),
+      });
 
-    const result: unknown = await response.json().catch(() => null);
+      const result: unknown = await response.json().catch(() => null);
 
-    if (!response.ok) {
-      setError(ErrorEnvelope.messageFrom(result, "Unable to create account."));
+      if (!response.ok) {
+        setError(ErrorEnvelope.messageFrom(result, "Unable to create account."));
+        return;
+      }
+
+      accountCreated = true;
+
+      const loginResponse = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          password,
+        }),
+      });
+
+      const loginResult: unknown = await loginResponse.json().catch(() => null);
+
+      if (!loginResponse.ok) {
+        setError(ErrorEnvelope.messageFrom(loginResult, "Unable to sign in."));
+        return;
+      }
+
+      clearSessionCaches();
+      router.push("/onboarding");
+      router.refresh();
+    } catch {
+      setError(
+        accountCreated
+          ? "Your account is ready, but signing in failed. Use Sign in below to continue."
+          : ActionCaller.FAILED_MESSAGE
+      );
+    } finally {
       setLoading(false);
-      return;
     }
-
-    const loginResponse = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: email.trim().toLowerCase(),
-        password,
-      }),
-    });
-
-    const loginResult: unknown = await loginResponse.json().catch(() => null);
-
-    if (!loginResponse.ok) {
-      setError(ErrorEnvelope.messageFrom(loginResult, "Unable to sign in."));
-      setLoading(false);
-      return;
-    }
-
-    setLoading(false);
-    clearSessionCaches();
-    router.push("/onboarding");
-    router.refresh();
   };
 
   return (

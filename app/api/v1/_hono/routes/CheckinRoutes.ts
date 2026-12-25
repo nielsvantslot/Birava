@@ -1,14 +1,28 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { ApiError } from "@/lib/gateway/ApiError";
 import { addDrink, deleteDrink, editDrink, renameSession } from "@/modules/checkins/actions/drinkController";
-import { createCheckinInput, deleteCheckinInput, feedQuery, updateCheckinInput } from "@/modules/checkins/contract/checkinContract";
-import { getMyFeedSessions, getSession } from "@/modules/checkins/server/drinkReads";
+import { createCheckinInput, deleteCheckinInput, feedQuery } from "@/modules/checkins/contract/checkinContract";
+import { getMyDrinkEntry, getMyFeedSessions, getSession } from "@/modules/checkins/server/drinkReads";
 import { renameSessionInput } from "@/modules/sessions/contract/sessionContract";
+import { DRINK_TYPES } from "@/lib/types";
 import type { V1Guards } from "../V1Guards";
 import type { V1Env } from "../V1Services";
 import { V1Responses, feedPageSchema, idParam, sessionSchema } from "../V1Schemas";
 import { V1Result } from "../V1Result";
 import { V1Security, type V1Route } from "../V1Route";
+
+/** A PATCH: a field left out keeps its value, null clears it. (The web form's own schema reads "left out" as "none".) */
+const patchCheckinSchema = z
+  .object({
+    drinkName: z.string().max(200).nullable(),
+    drinkType: z.enum(DRINK_TYPES),
+    venue: z.string().max(200).nullable(),
+    lat: z.number().min(-90).max(90).nullable(),
+    lng: z.number().min(-180).max(180).nullable(),
+    photoUrl: z.string().max(2048).nullable(),
+    photoLqip: z.string().max(20_000).nullable(),
+  })
+  .partial();
 
 const createdSchema = z.object({ id: z.string(), achievementUnlocked: z.boolean() });
 const okSchema = z.object({});
@@ -48,16 +62,28 @@ export class CheckinRoutes {
       path: "/checkins/{id}",
       operationId: "updateCheckin",
       tags: ["checkins"],
-      summary: "Edit one of your check-ins",
+      summary: "Edit one of your check-ins. A field you leave out keeps its value; null clears it",
       request: {
         params: idParam,
-        body: { required: true, content: { "application/json": { schema: updateCheckinInput.omit({ id: true }) } } },
+        body: { required: true, content: { "application/json": { schema: patchCheckinSchema } } },
       },
       middleware: [guards.requireUser],
       responses: { 200: { description: "Updated", content: { "application/json": { schema: okSchema } } }, ...V1Responses.errors(400, 401, 403, 404, 409, 429) },
     }));
     app.openapi(updateCheckin, async (c) => {
-      V1Result.assertOk(await editDrink({ id: c.req.valid("param").id, ...c.req.valid("json") }));
+      const { id } = c.req.valid("param");
+      const stored = await getMyDrinkEntry({ id });
+      if (!stored) throw ApiError.notFound("Check-in not found");
+      const current = {
+        drinkName: stored.drink_name,
+        drinkType: stored.drink_type,
+        venue: stored.venue,
+        lat: stored.lat,
+        lng: stored.lng,
+        photoUrl: stored.photo_url,
+        photoLqip: stored.photo_lqip,
+      };
+      V1Result.assertOk(await editDrink({ id, ...current, ...c.req.valid("json") }));
       return c.json({}, 200);
     });
 

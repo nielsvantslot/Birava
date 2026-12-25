@@ -13,6 +13,8 @@ vi.mock("@/modules/checkins/client/pendingCheckins", () => ({ getAllPendingCheck
 vi.mock("@/modules/photo-upload/client", () => ({ PhotoUploader: { upload: uploadMock } }));
 vi.mock("@/modules/checkins/actions/drinkController", () => ({ addDrink: addDrinkMock }));
 vi.mock("@/modules/achievements/domain/achievements", () => ({ triggerConfetti: vi.fn() }));
+const { invalidateCachedPages } = vi.hoisted(() => ({ invalidateCachedPages: vi.fn() }));
+vi.mock("@/lib/swCache", () => ({ invalidateCachedPages }));
 vi.mock("@/components/ui/toast-pill", () => ({ showToast: vi.fn() }));
 
 import { flushPendingCheckins } from "./syncPendingCheckins";
@@ -155,6 +157,35 @@ describe("flushPendingCheckins", () => {
     expect(removePendingCheckin).not.toHaveBeenCalled();
   });
 
+  it.each(["CONFLICT", "UNAUTHENTICATED"])("keeps an entry queued when the session is not the account it was queued under (%s)", async (code) => {
+    getAllPendingCheckins.mockResolvedValue([entry({ id: "other-account" })]);
+    addDrinkMock.mockResolvedValueOnce({ error: "Nope", code });
+
+    await flushPendingCheckins("user-1", true, { silent: true });
+
+    expect(addDrinkMock).toHaveBeenCalledWith(expect.objectContaining({ expectedUserId: "user-1" }));
+    expect(updatePendingCheckin).toHaveBeenCalledWith("other-account", { status: "queued", lastError: "Nope" });
+  });
+
+  it("evicts the pages a synced check-in changed from the service worker's cache", async () => {
+    getAllPendingCheckins.mockResolvedValue([entry()]);
+    addDrinkMock.mockResolvedValue({ revalidatedPaths: ["/sessions/s1", "/dashboard"] });
+
+    await flushPendingCheckins("user-1", true, { silent: true });
+
+    expect(invalidateCachedPages).toHaveBeenCalledWith(["/sessions/s1", "/dashboard"]);
+  });
+
+  it("never keeps a photo that was stored under another account, so the entry can still sync later", async () => {
+    getAllPendingCheckins.mockResolvedValue([entry({ id: "raw", photo: rawPhoto("p.jpg") })]);
+    uploadMock.mockResolvedValueOnce({ url: "/uploads/entries-photos/user-2/p.webp", lqip: null });
+
+    await flushPendingCheckins("user-1", true, { silent: true });
+
+    expect(addDrinkMock).not.toHaveBeenCalled();
+    expect(updatePendingCheckin).toHaveBeenLastCalledWith("raw", { status: "queued" });
+  });
+
   it("skips entries already marked failed without calling addDrink", async () => {
     getAllPendingCheckins.mockResolvedValue([entry({ id: "already-failed", status: "failed" })]);
 
@@ -177,7 +208,7 @@ describe("flushPendingCheckins", () => {
     const firstUpload = new Promise<{ url: string; lqip: null }>((resolve) => {
       resolveFirst = resolve;
     });
-    uploadMock.mockImplementationOnce(() => firstUpload).mockResolvedValueOnce({ url: "b-url", lqip: null });
+    uploadMock.mockImplementationOnce(() => firstUpload).mockResolvedValueOnce({ url: "/uploads/entries-photos/user-1/b.webp", lqip: null });
     addDrinkMock.mockResolvedValue({});
 
     const flush = flushPendingCheckins("user-1", true, { silent: true });
@@ -188,11 +219,11 @@ describe("flushPendingCheckins", () => {
     // implementation detail of flushPendingCheckins, not this test's concern.
     await vi.waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(2));
 
-    resolveFirst({ url: "a-url", lqip: null });
+    resolveFirst({ url: "/uploads/entries-photos/user-1/a.webp", lqip: null });
     await flush;
 
-    expect(addDrinkMock).toHaveBeenCalledWith(expect.objectContaining({ photoUrl: "a-url" }));
-    expect(addDrinkMock).toHaveBeenCalledWith(expect.objectContaining({ photoUrl: "b-url" }));
+    expect(addDrinkMock).toHaveBeenCalledWith(expect.objectContaining({ photoUrl: "/uploads/entries-photos/user-1/a.webp" }));
+    expect(addDrinkMock).toHaveBeenCalledWith(expect.objectContaining({ photoUrl: "/uploads/entries-photos/user-1/b.webp" }));
     expect(removePendingCheckin).toHaveBeenCalledWith("a");
     expect(removePendingCheckin).toHaveBeenCalledWith("b");
   });
@@ -217,14 +248,14 @@ describe("flushPendingCheckins", () => {
       entry({ id: "bad-photo", photo: rawPhoto("bad.jpg") }),
       entry({ id: "fine", photo: rawPhoto("fine.jpg") }),
     ]);
-    uploadMock.mockResolvedValueOnce({ error: "Failed to process photo." }).mockResolvedValueOnce({ url: "fine-url", lqip: null });
+    uploadMock.mockResolvedValueOnce({ error: "Failed to process photo." }).mockResolvedValueOnce({ url: "/uploads/entries-photos/user-1/fine.webp", lqip: null });
     addDrinkMock.mockResolvedValue({});
 
     await flushPendingCheckins("user-1", true, { silent: true });
 
     expect(updatePendingCheckin).toHaveBeenCalledWith("bad-photo", { status: "queued" });
     expect(addDrinkMock).toHaveBeenCalledTimes(1);
-    expect(addDrinkMock).toHaveBeenCalledWith(expect.objectContaining({ photoUrl: "fine-url" }));
+    expect(addDrinkMock).toHaveBeenCalledWith(expect.objectContaining({ photoUrl: "/uploads/entries-photos/user-1/fine.webp" }));
     expect(removePendingCheckin).toHaveBeenCalledWith("fine");
   });
 });

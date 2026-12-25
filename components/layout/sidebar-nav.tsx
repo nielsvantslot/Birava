@@ -2,9 +2,10 @@
 
 import { Suspense } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { avatarSrc, cn } from "@/lib/utils";
 import { NAV_ITEMS } from "@/components/layout/nav-items";
+import { useSignOut } from "@/components/layout/use-sign-out";
 import { UsernameLabel } from "@/components/ui/username-label";
 import {
   DropdownMenu,
@@ -43,13 +44,7 @@ function SidebarInner({
   isDeveloper,
   unreadCount = 0,
 }: SidebarNavProps & { pathname: string }) {
-  const router = useRouter();
-
-  const handleSignOut = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
-  };
+  const { signOut } = useSignOut();
 
   return (
     <aside className="sidebar hidden md:flex md:w-[76px] xl:w-60 fixed left-0 top-0 h-screen z-40">
@@ -69,6 +64,8 @@ function SidebarInner({
             pure waste. */}
         <Link
           href="/notifications"
+          // The visible label is hidden while the sidebar is collapsed to icons.
+          aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
           className={cn(
             pathname === "/notifications" || pathname.startsWith("/notifications/") ? "active" : undefined
           )}
@@ -90,11 +87,11 @@ function SidebarInner({
             // Prefetching a dynamic route's RSC payload here is pure waste —
             // staleTimes.dynamic is 0 (next.config.ts), so every navigation
             // refetches regardless of what's already prefetched.
-            <Link key={href} href={href} className={cn(active && "active")} prefetch={false}>
+            <Link key={href} href={href} aria-label={label} className={cn(active && "active")} prefetch={false}>
               {isProfile && avatarUrl && userId ? (
                 <span className="sidebar-avatar">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={avatarSrc(userId)} alt="" />
+                  <img src={avatarSrc(userId, avatarUrl)} alt="" />
                 </span>
               ) : (
                 icon
@@ -140,7 +137,7 @@ function SidebarInner({
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem
-              onClick={handleSignOut}
+              onClick={signOut}
               className="cursor-pointer text-[var(--destructive)]"
             >
               Sign out

@@ -7,6 +7,7 @@ import type { IPushSender, PushPayload } from "@/modules/notifications/domain/IP
 import type { IPushSubscriptionRepository } from "@/modules/notifications/domain/IPushSubscriptionRepository";
 
 const logger = LoggerFactory.create("push");
+const SEND_TIMEOUT_MS = 10_000;
 
 /** Best-effort push to every device the user has subscribed from. Silently drops dead subscriptions. */
 export class WebPushSender implements IPushSender {
@@ -19,7 +20,8 @@ export class WebPushSender implements IPushSender {
     if (subscriptions.length === 0) return;
 
     const webpush = getWebPushClient();
-    const body = JSON.stringify(payload);
+    const { ttlSeconds, ...message } = payload;
+    const body = JSON.stringify(message);
 
     await Promise.allSettled(
       subscriptions.map(async (sub) => {
@@ -35,7 +37,9 @@ export class WebPushSender implements IPushSender {
               endpoint: sub.endpoint,
               keys: { p256dh: sub.p256dh, auth: sub.auth },
             },
-            body
+            body,
+            // The timeout keeps one stalled push host from holding the whole deferred send open.
+            { TTL: ttlSeconds, timeout: SEND_TIMEOUT_MS }
           );
         } catch (err) {
           if (err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410)) {

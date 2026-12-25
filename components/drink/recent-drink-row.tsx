@@ -31,19 +31,24 @@ export function RecentDrinkRow({
 
   const logAgain = () => {
     startTransition(async () => {
-      await addPendingCheckin({
-        id: crypto.randomUUID(),
-        userId,
-        createdAt: Date.now(),
-        payload: {
-          drinkName: entry.drink_name,
-          drinkType: entry.drink_type,
-          venue: entry.venue,
-          lat: null,
-          lng: null,
-        },
-        photo: { kind: "none" },
-      });
+      try {
+        await addPendingCheckin({
+          id: crypto.randomUUID(),
+          userId,
+          createdAt: Date.now(),
+          payload: {
+            drinkName: entry.drink_name,
+            drinkType: entry.drink_type,
+            venue: entry.venue,
+            lat: null,
+            lng: null,
+          },
+          photo: { kind: "none" },
+        });
+      } catch {
+        showToast("Couldn't log that. Please try again.");
+        return;
+      }
       showToast("Logged again — added to tonight's session");
       flushPendingCheckins(userId, supportsDirectUpload, { silent: true }).catch(() => {});
     });

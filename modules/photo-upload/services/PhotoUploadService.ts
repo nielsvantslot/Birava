@@ -48,7 +48,7 @@ export class PhotoUploadService implements IPhotoUploadService {
   }
 
   async remove(url: string, ownerId: string): Promise<void> {
-    if (!this.config.storage.isOwnUrl(url) || !this.ownsUrl(url, ownerId)) return;
+    if (!this.isIssuedUrl(url, ownerId)) return;
     await this.config.storage.del(url);
   }
 
