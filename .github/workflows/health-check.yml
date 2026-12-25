@@ -12,9 +12,13 @@ on:
     - cron: "*/30 * * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       # The app lives at app.birava.nl (birava.nl is the marketing site, which redirects API
       # paths away). Only a 200 passes: a redirect or an error page fails the step.

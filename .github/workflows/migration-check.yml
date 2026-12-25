@@ -11,6 +11,8 @@ name: Migration check
 #      the result equals the schema too.
 on:
   pull_request:
+    # labeled/unlabeled: adding destructive-migration-reviewed has to re-run the check that asks for it.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
       - "prisma/**"
       - "scripts/check-migrations.ts"
@@ -18,9 +20,13 @@ on:
       - ".github/workflows/migration-check.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   migrations:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     services:
       postgres:

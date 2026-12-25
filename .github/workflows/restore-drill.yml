@@ -18,9 +18,13 @@ on:
     - cron: "0 5 2 * *" # 2nd of month, a day after that month's db-backup.yml run
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   restore-drill:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -60,6 +64,11 @@ jobs:
         env:
           PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
         run: |
+          # A deleted secret expands to "", and gpg accepts an empty passphrase without complaint.
+          if [ -z "$PASSPHRASE" ]; then
+            echo "::error::BACKUP_ENCRYPTION_KEY is empty or unset."
+            exit 1
+          fi
           gpg --batch --yes --passphrase "$PASSPHRASE" --decrypt backup.dump.gpg > backup.dump
 
       # postgres:18-alpine matches the actual Neon server version (confirmed
@@ -70,7 +79,7 @@ jobs:
           DATABASE_URL: ${{ steps.branch.outputs.db_url }}
         run: |
           docker run --rm -v "$PWD/backup.dump:/backup.dump:ro" postgres:18-alpine \
-            pg_restore --no-owner --no-privileges --clean --if-exists --dbname="$DATABASE_URL" /backup.dump
+            pg_restore --no-owner --no-privileges --clean --if-exists --single-transaction --dbname="$DATABASE_URL" /backup.dump
 
       - name: Verify restored data looks real
         env:

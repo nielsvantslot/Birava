@@ -23,9 +23,13 @@ on:
     - cron: "17 3 * * *" # daily, off-peak UTC; odd minute to dodge the top-of-hour stampede
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   backup:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -73,6 +77,11 @@ jobs:
         env:
           PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
         run: |
+          # A deleted secret expands to "", and gpg accepts an empty passphrase without complaint.
+          if [ -z "$PASSPHRASE" ]; then
+            echo "::error::BACKUP_ENCRYPTION_KEY is empty or unset."
+            exit 1
+          fi
           gpg --batch --yes --passphrase "$PASSPHRASE" --symmetric --cipher-algo AES256 \
             -o backup.dump.gpg backup.dump
           rm backup.dump
