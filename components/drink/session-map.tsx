@@ -3,7 +3,6 @@ import {
   type MapPoint,
   MAP_BG,
   MAP_HONEY,
-  MAP_ACCENT,
   MAP_PIN_TEXT,
   TILE,
   pickZoom,
@@ -28,13 +27,17 @@ export type { MapPin, MapPoint };
 export function SessionMap({
   points,
   pins,
+  isSelf,
 }: {
   points: MapPoint[];
   /** Numbered venue pins (session detail); replaces the start/end dots. */
   pins?: MapPin[];
+  /** Accent is for the viewer's own route; anyone else's is drawn in ink. */
+  isSelf: boolean;
 }) {
   if (points.length === 0) return null;
 
+  const color = isSelf ? "var(--accent)" : "var(--ink)";
   const zoom = pickZoom(points, W, H);
   const projected = points.map((p) => project(p, zoom));
   const cx =
@@ -95,7 +98,7 @@ export function SessionMap({
         <path
           d={path}
           fill="none"
-          stroke="var(--accent)"
+          stroke={color}
           strokeWidth="4.5"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -109,7 +112,7 @@ export function SessionMap({
               cx={p.x}
               cy={p.y}
               r="4.5"
-              fill="var(--accent)"
+              fill={color}
               stroke={MAP_BG}
               strokeWidth="1.6"
             />
@@ -118,7 +121,7 @@ export function SessionMap({
             cx={start.x}
             cy={start.y}
             r="6"
-            fill="var(--accent)"
+            fill={color}
             stroke={MAP_BG}
             strokeWidth="2.5"
           />
@@ -144,7 +147,7 @@ export function SessionMap({
               cx={x}
               cy={y}
               r={pin.legend ? 12 : 11}
-              fill={pin.legend ? MAP_HONEY : MAP_ACCENT}
+              fill={pin.legend ? MAP_HONEY : color}
               stroke={MAP_BG}
               strokeWidth="3"
             />

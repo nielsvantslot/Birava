@@ -3,6 +3,7 @@
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { requestAccountDeletion } from "@/modules/identity/actions/accountController";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import { queueToast, showToast } from "@/components/ui/toast-pill";
 import { confirmModal } from "@/components/ui/confirm-modal";
 import { clearSessionCaches } from "@/lib/swCache";
@@ -31,7 +32,7 @@ export function DeleteAccountButton({ username }: { username: string }) {
     if (!confirmed) return;
 
     startTransition(async () => {
-      const result = await requestAccountDeletion();
+      const result = await ActionCaller.run(requestAccountDeletion);
       if (result.error) {
         showToast(result.error);
         return;

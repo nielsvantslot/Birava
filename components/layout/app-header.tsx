@@ -77,7 +77,7 @@ export function AppHeader({ userId, username, avatarUrl, unreadCount = 0 }: AppH
           <Link className="hicon avatar-btn" href="/profile" aria-label="Your profile" prefetch={false}>
             {avatarUrl && userId ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={avatarSrc(userId)} alt={username ?? "You"} />
+              <img src={avatarSrc(userId, avatarUrl)} alt={username ?? "You"} />
             ) : (
               <svg viewBox="0 0 24 24">
                 <circle cx="12" cy="8" r="4"></circle>

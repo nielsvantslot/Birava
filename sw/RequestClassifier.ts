@@ -32,6 +32,16 @@ export class RequestClassifier {
     return url.pathname.startsWith("/api/avatars/") || url.pathname.startsWith("/api/photos/");
   }
 
+  /** Avatars and photos keep their path when the file behind it is replaced; only a `v` token (lib/utils.ts's StoredUrlVersion) pins the content. */
+  static isVersionedMedia(url: URL): boolean {
+    return RequestClassifier.isMediaAsset(url) && url.searchParams.has("v");
+  }
+
+  /** The edit form is prefilled from its page, so a stale copy would write old values (and a deleted photo) back on save. */
+  static mustBeFresh(url: URL): boolean {
+    return url.pathname === "/log" && url.searchParams.has("edit");
+  }
+
   /** A real navigation or client-side RSC transition to an app route: server-rendered and auth-sensitive. */
   static isPageContent(url: URL, ownOrigin: string): boolean {
     return !url.pathname.startsWith("/api/") && !RequestClassifier.isStaticAsset(url) && url.origin === ownOrigin;

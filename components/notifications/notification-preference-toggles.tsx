@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { updateNotificationPreference } from "@/modules/notifications/actions/notificationController";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import type { NotificationPreferenceKey } from "@/lib/dtos";
 import { showToast } from "@/components/ui/toast-pill";
 import { Switch } from "@/components/ui/switch";
@@ -100,14 +101,12 @@ export function NotificationPreferenceToggles({
     setPrefs((p) => ({ ...p, [key]: enabled }));
     setPendingKey(key);
     startTransition(async () => {
-      try {
-        await updateNotificationPreference({ key, enabled });
-      } catch {
+      const result = await ActionCaller.run(() => updateNotificationPreference({ key, enabled }));
+      if (result.error) {
         setPrefs((p) => ({ ...p, [key]: !enabled }));
         showToast("Couldn't update that setting.");
-      } finally {
-        setPendingKey(null);
       }
+      setPendingKey(null);
     });
   };
 

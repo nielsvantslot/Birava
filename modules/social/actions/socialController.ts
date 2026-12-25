@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { ActionResultDTO } from "@/lib/dtos";
 import { gateway } from "@/modules/identity/server/gateway";
 import { followUser as followUserCommand, unfollowUser as unfollowUserCommand } from "@/modules/social/application/followCommands";
 import { toggleCheer as toggleCheerCommand } from "@/modules/social/application/cheerCommands";
@@ -33,12 +34,12 @@ function revalidateSessionInteractionPaths(): void {
 export const followUser = gateway.action.authed(
   { name: "social.follow", input: followInput },
   async ({ user, input }) => {
-    await followUserCommand(user.id, input, {
+    const result = await followUserCommand(user.id, input, {
       username: user.username,
       avatarUrl: user.avatarUrl,
     });
-
-    revalidateFollowPaths();
+    if (!result.error) revalidateFollowPaths();
+    return result;
   }
 );
 
@@ -46,8 +47,8 @@ export const unfollowUser = gateway.action.authed(
   { name: "social.unfollow", input: followInput },
   async ({ user, input }) => {
     await unfollowUserCommand(user.id, input);
-
     revalidateFollowPaths();
+    return {} as ActionResultDTO;
   }
 );
 

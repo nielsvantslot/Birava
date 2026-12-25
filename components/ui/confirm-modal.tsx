@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useDialog } from "@/components/ui/use-dialog";
 import { cn } from "@/lib/utils";
 
 const CONFIRM_MODAL_EVENT = "birava:confirm-modal";
@@ -34,27 +35,14 @@ export function confirmModal(options: ConfirmModalOptions): Promise<boolean> {
 
 export function ConfirmModalHost() {
   const [request, setRequest] = useState<ConfirmModalRequest | null>(null);
-  const [typed, setTyped] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const onRequest = (e: Event) => {
-      setTyped("");
       setRequest((e as CustomEvent<ConfirmModalRequest>).detail);
     };
     window.addEventListener(CONFIRM_MODAL_EVENT, onRequest);
     return () => window.removeEventListener(CONFIRM_MODAL_EVENT, onRequest);
   }, []);
-
-  useEffect(() => {
-    if (!request) return;
-    document.body.style.overflow = "hidden";
-    (request.confirmText ? inputRef.current : cancelRef.current)?.focus();
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [request]);
 
   if (!request) return null;
 
@@ -63,24 +51,32 @@ export function ConfirmModalHost() {
     setRequest(null);
   };
 
+  return <ConfirmDialog request={request} close={close} />;
+}
+
+function ConfirmDialog({ request, close }: { request: ConfirmModalOptions; close: (confirmed: boolean) => void }) {
+  const [typed, setTyped] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useDialog(() => close(false), request.confirmText ? inputRef : cancelRef);
+
   const needsTyped = !!request.confirmText;
   const canConfirm = !needsTyped || typed === request.confirmText;
 
   return (
-    <div
-      className="modal-backdrop"
-      onClick={() => close(false)}
-      onKeyDown={(e) => e.key === "Escape" && close(false)}
-    >
+    <div className="modal-backdrop" onClick={() => close(false)}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="modal-card"
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-modal-title"
+        aria-describedby="confirm-modal-message"
         onClick={(e) => e.stopPropagation()}
       >
         <h3 id="confirm-modal-title">{request.title}</h3>
-        <p>{request.message}</p>
+        <p id="confirm-modal-message">{request.message}</p>
         {needsTyped && (
           <div className="field">
             <input
@@ -90,6 +86,7 @@ export function ConfirmModalHost() {
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               placeholder={request.confirmText}
+              aria-label={`Type ${request.confirmText} to confirm`}
               onKeyDown={(e) => e.key === "Enter" && canConfirm && close(true)}
             />
           </div>

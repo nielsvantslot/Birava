@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { subscribeToPush, unsubscribeFromPush } from "@/modules/notifications/actions/notificationController";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import { showToast } from "@/components/ui/toast-pill";
 import { Switch } from "@/components/ui/switch";
 import { PublicEnv } from "@/lib/env/PublicEnv";
@@ -83,10 +84,16 @@ export function PushSubscribeToggle({ onStatusChange }: { onStatusChange?: (enab
         showToast("Couldn't enable push notifications.");
         return;
       }
-      await subscribeToPush({
-        endpoint: json.endpoint,
-        keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
-      });
+      const { endpoint } = json;
+      const { p256dh, auth } = json.keys;
+      const result = await ActionCaller.run(() => subscribeToPush({ endpoint, keys: { p256dh, auth } }));
+      if (result.error) {
+        // The server doesn't know this subscription, so nothing would ever
+        // arrive on it. Drop it, or the next visit would show push as on.
+        await subscription.unsubscribe().catch(() => {});
+        showToast("Couldn't enable push notifications.");
+        return;
+      }
       setStatus("on");
       setTimedOut(false);
     };
@@ -151,7 +158,11 @@ export function PushSubscribeToggle({ onStatusChange }: { onStatusChange?: (enab
         completeSuccess();
         return;
       }
-      await unsubscribeFromPush({ endpoint: subscription.endpoint });
+      const result = await ActionCaller.run(() => unsubscribeFromPush({ endpoint: subscription.endpoint }));
+      if (result.error) {
+        showToast("Couldn't disable push notifications.");
+        return;
+      }
       const unsubscribePromise = subscription.unsubscribe();
       unsubscribePromise.then(completeSuccess).catch(() => {});
 

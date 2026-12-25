@@ -77,7 +77,7 @@ async function ProfileMain({
       username={user.username}
       avatarUrl={user.avatarUrl}
       isDeveloper={user.isDeveloper}
-      memberSince={formatMemberSince(user.createdAt)}
+      memberSince={formatMemberSince(user.createdAt, tz)}
       followers={followCounts.followers}
       following={followCounts.following}
       stats={buildProfileStats(entries, tz)}
@@ -103,7 +103,7 @@ async function RecentSessionsLoader({ userId }: { userId: string }) {
         <h3>Recent sessions</h3>
         <Link href="/dashboard?tab=you" prefetch={false}>All</Link>
       </div>
-      <RecentSessionsList sessions={recentSessions} tz={tz} />
+      <RecentSessionsList sessions={recentSessions} tz={tz} isSelf />
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createGroup, joinGroupByInvite, leaveGroup, closeGroup, deleteGroup, renameGroup, regenerateInviteCode } from "@/modules/crews/actions/groupController";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import { showToast } from "@/components/ui/toast-pill";
 import { confirmModal, ConfirmModalOptions } from "@/components/ui/confirm-modal";
 import { FieldError } from "@/components/ui/field-error";
@@ -38,7 +39,7 @@ function ConfirmActionButton<T extends { error?: string; revalidatedPaths?: stri
     const confirmed = await confirmModal(confirm);
     if (!confirmed) return;
     startTransition(async () => {
-      const result = await action();
+      const result = await ActionCaller.run(action);
       if (result.error) {
         showToast(result.error);
         return;
@@ -78,7 +79,7 @@ function useSingleFieldCrewForm<T extends { error?: string; revalidatedPaths?: s
     if (!value.trim()) return;
     setError(null);
     startTransition(async () => {
-      const result = await submit(value);
+      const result = await ActionCaller.run(() => submit(value));
       if (result.error) {
         setError(result.error);
         return;
@@ -226,7 +227,7 @@ export function RenameCrewForm({ crewId, name }: { crewId: string; name: string 
     if (unchanged) return;
     setError(null);
     startTransition(async () => {
-      const result = await renameGroup({ groupId: crewId, name: trimmed });
+      const result = await ActionCaller.run(() => renameGroup({ groupId: crewId, name: trimmed }));
       if (result.error) {
         setError(result.error);
         return;

@@ -173,7 +173,7 @@ async function insertCheckins(
     const id = randomUUID();
     const createdAt = at(c.daysAgo, c.hour, c.minute);
     const photoUrl = c.photo ? (photoUrls[c.photo] ?? null) : null;
-    const venueId = await resolveVenueId(db, c.venue, c.lat ?? null, c.lng ?? null);
+    const venueId = await resolveVenueId(db, userId, c.venue, c.lat ?? null, c.lng ?? null);
 
     prepared.push({ id, userId, drinkName: c.beerName, drinkType: c.drinkType, venueId, photoUrl, createdAt });
     asDto.push({
@@ -257,7 +257,10 @@ async function main() {
     const user =
       (await db.user.findUnique({ where: { email: m.email } })) ??
       (await createUser(m.username, m.email, DEMO.password));
-    await insertCheckins(user.id, m.checkins);
+    // A crew-mate outlives the demo account when that one is deleted, so on a re-seed they already have theirs.
+    if ((await db.drinkEntry.count({ where: { userId: user.id } })) === 0) {
+      await insertCheckins(user.id, m.checkins);
+    }
     await db.follow.upsert({
       where: {
         followerId_followingId: { followerId: demo.id, followingId: user.id },
@@ -268,6 +271,10 @@ async function main() {
     memberRows.push({ user, joinedAtDaysAgo: m.joinedAtDaysAgo });
   }
 
+  // Deleting the demo account hands its crew to a crew-mate, invite code and all. Start it over.
+  await db.group.deleteMany({
+    where: { inviteCode: CREW.inviteCode, ownerId: { in: [demo.id, ...memberRows.map((m) => m.user.id)] } },
+  });
   const crew = await db.group.create({
     data: {
       name: CREW.name,

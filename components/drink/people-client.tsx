@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FollowButton } from "@/components/drink/follow-button";
 import { Avatar } from "@/components/ui/avatar";
 import { UsernameLabel } from "@/components/ui/username-label";
+import { ProfileRoute } from "@/lib/routes/ProfileRoute";
 import { ApiClient } from "@/lib/gateway/ApiClient";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -91,7 +92,7 @@ export function PeopleClient({
               prefetching every search result's profile on render is pure
               waste. */}
           <Link
-            href={`/profile/${u.username}`}
+            href={ProfileRoute.page(u.username)}
             style={{
               display: "flex",
               alignItems: "center",
@@ -117,6 +118,7 @@ export function PeopleClient({
           {u.id !== currentUserId && (
             <FollowButton
               targetUserId={u.id}
+              targetUsername={u.username}
               initialIsFollowing={followingSet.has(u.id)}
             />
           )}

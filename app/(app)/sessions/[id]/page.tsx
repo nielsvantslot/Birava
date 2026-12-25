@@ -13,8 +13,9 @@ import {
 } from "@/modules/sessions/domain/sessions";
 import { getSession, getMyDrinkHistory } from "@/modules/checkins/server/drinkReads";
 import { getSessionCheers, getSessionComments, getCommentCounts } from "@/modules/social/server/socialReads";
+import { ProfileRoute } from "@/lib/routes/ProfileRoute";
 import { formatTime, relativeDayTime } from "@/lib/dates";
-import { avatarSrc } from "@/lib/utils";
+import { avatarSrc, drinkPhotoSrc } from "@/lib/utils";
 import { SessionMap, MapPin } from "@/components/drink/session-map";
 import { SessionTitle } from "@/components/drink/session-title";
 import { SocialActs } from "@/components/drink/social-row";
@@ -85,11 +86,11 @@ export default async function SessionDetailPage({
     <>
       {/* who + serif title + full stat row */}
       <div className="section flush">
-        <Link className="who" href={`/profile/${session.username}`} prefetch={false}>
+        <Link className="who" href={ProfileRoute.page(session.username)} prefetch={false}>
           <div className="avatar">
             {session.avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={avatarSrc(session.userId)} alt={session.username} />
+              <img src={avatarSrc(session.userId, session.avatarUrl)} alt={session.username} />
             ) : (
               session.username.slice(0, 2).toUpperCase()
             )}
@@ -166,7 +167,9 @@ export default async function SessionDetailPage({
               .filter(Boolean)
               .join(" · "),
             caption: checkinCaption(c, tz),
-            hasPhoto: !!c.photo_url,
+            photo: c.photo_url
+              ? { thumbSrc: drinkPhotoSrc(c.id, "thumb", c.photo_url), fullSrc: drinkPhotoSrc(c.id, undefined, c.photo_url) }
+              : null,
             lqip: c.photo_lqip,
             editHref: isSelf ? `/log?edit=${c.id}` : null,
           }))}
@@ -232,7 +235,7 @@ async function MapAndLegendLoader({
     <>
       {routePoints.length > 0 && (
         <div className="section flush">
-          <SessionMap points={routePoints} pins={pins.length ? pins : undefined} />
+          <SessionMap points={routePoints} pins={pins.length ? pins : undefined} isSelf={isSelf} />
         </div>
       )}
 

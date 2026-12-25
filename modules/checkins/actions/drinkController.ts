@@ -1,12 +1,13 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { ApiError } from "@/lib/gateway/ApiError";
 import { gateway } from "@/modules/identity/server/gateway";
 import { createDrinkEntry, updateDrinkEntry, deleteDrinkEntry } from "@/modules/checkins/application/drinkEntryCommands";
 import { renameSession as renameSessionCommand } from "@/modules/sessions";
 import { drinkHistoryTag } from "@/modules/checkins/server/drinkEntryQueries";
 import { getGroupIdsForUser } from "@/modules/crews/server/groupQueries";
-import { createCheckinInput, updateCheckinInput, deleteCheckinInput } from "@/modules/checkins/contract/checkinContract";
+import { addDrinkInput, updateCheckinInput, deleteCheckinInput } from "@/modules/checkins/contract/checkinContract";
 import { renameSessionInput } from "@/modules/sessions/contract/sessionContract";
 
 /** Mutations only: reads live in modules/checkins/server/drinkReads.ts (a Server Action is a public POST endpoint). */
@@ -51,9 +52,12 @@ async function applyDrinkRevalidation<T extends { error?: string; revalidatedPat
 }
 
 export const addDrink = gateway.action.authed(
-  { name: "checkins.add", input: createCheckinInput },
-  async ({ user, input }) => {
-    const result = await createDrinkEntry(user.id, input, {
+  { name: "checkins.add", input: addDrinkInput },
+  async ({ user, input: { expectedUserId, ...checkin } }) => {
+    if (expectedUserId && expectedUserId !== user.id) {
+      throw ApiError.conflict("This check-in was logged from another account.");
+    }
+    const result = await createDrinkEntry(user.id, checkin, {
       username: user.username,
       avatarUrl: user.avatarUrl,
     });

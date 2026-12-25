@@ -12,7 +12,8 @@ import { V1Security, type V1Route } from "../V1Route";
 const crewSummarySchema = z.object({
   id: z.string(),
   name: z.string(),
-  inviteCode: z.string(),
+  /** Null when you may not share it: a private crew's code is for its owner and admins. */
+  inviteCode: z.string().nullable(),
   memberCount: z.number(),
   rank: z.number().nullable(),
   closed: z.boolean(),
@@ -22,7 +23,8 @@ const crewSummarySchema = z.object({
 const crewDetailSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
-  inviteCode: z.string(),
+  /** Null when you may not share it: a private crew's code is for its owner and admins. */
+  inviteCode: z.string().nullable(),
   createdAt: z.string(),
   closedAt: z.string().nullable(),
   ownerId: z.string(),

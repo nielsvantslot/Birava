@@ -26,9 +26,9 @@ export class CacheNames {
   static readonly NAV = `birava-nav-${CacheNames.VERSION}`;
   static readonly RSC = `birava-rsc-${CacheNames.VERSION}`;
   // Avatars and check-in photos (/api/avatars/*, /api/photos/*) are the one
-  // auth-gated content that's safe to serve cache-first: each is immutable at
-  // its URL (an edit swaps in a new one — CLAUDE.md's "Image pipeline"), so
-  // there's no staleness risk the way there is for a page. Kept separate from
+  // auth-gated content that's safe to serve cache-first, provided the URL
+  // carries a version token (RequestClassifier.isVersionedMedia): without one
+  // the same URL can show a newer file. Kept separate from
   // STATIC so it can be cleared independently on sign-out.
   static readonly MEDIA = `birava-media-${CacheNames.VERSION}`;
   static readonly OFFLINE_URL = "/offline";

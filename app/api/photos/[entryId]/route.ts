@@ -7,11 +7,15 @@ import { photoResizeQuery } from "@/modules/media/contract/uploadContract";
 import { drinkPhotoService } from "@/modules/media/server/photoUpload";
 import { StreamBufferConverter } from "@/modules/photo-upload/StreamBufferConverter";
 import { getViewableDrinkPhotoUrl } from "@/modules/checkins/server/drinkEntryQueries";
+import { StoredUrlVersion } from "@/lib/utils";
 import { HERO_WIDTHS, THUMB_WIDTH } from "@/modules/media/domain/photoSizes";
 
-// The bytes behind a given photoUrl never change (see comment below), so
-// this is safe to cache for a year without revalidation.
-const CACHE_CONTROL = "private, max-age=31536000, immutable";
+// The bytes behind a given photoUrl never change (see comment below), so a
+// request naming that photoUrl's version is safe to cache for a year. Without
+// it the URL says nothing about which photo it shows (an edit can replace it),
+// so the browser has to ask again; the ETag keeps that a cheap 304.
+const VERSIONED_CACHE_CONTROL = "private, max-age=31536000, immutable";
+const UNVERSIONED_CACHE_CONTROL = "private, no-cache";
 const RESIZE_QUALITY = 75;
 
 type Resize = { width: number; cacheKey: string };
@@ -37,13 +41,14 @@ function parseResize(query: { size?: string; w?: string }): Resize | null {
 }
 
 export const GET = gateway.route.authed(
-  { name: "photos.get", params: z.object({ entryId: z.string().min(1) }), query: photoResizeQuery },
+  { name: "photos.get", params: z.object({ entryId: z.string().min(1) }), query: photoResizeQuery.extend({ v: z.string().optional() }) },
   async ({ request, input }) => {
     const { entryId } = input.params;
     const resize = parseResize(input.query);
 
     const photoUrl = await getViewableDrinkPhotoUrl(entryId);
     if (!photoUrl) throw ApiError.notFound();
+    const cacheControl = input.query.v === StoredUrlVersion.of(photoUrl) ? VERSIONED_CACHE_CONTROL : UNVERSIONED_CACHE_CONTROL;
 
     // The bytes behind a given photoUrl never change (an edit swaps in a new
     // URL), so the URL is a perfect content validator; hashing it also lets an
@@ -54,7 +59,7 @@ export const GET = gateway.route.authed(
     if (request.headers.get("if-none-match") === etag) {
       return new Response(null, {
         status: 304,
-        headers: { ETag: etag, "Cache-Control": CACHE_CONTROL },
+        headers: { ETag: etag, "Cache-Control": cacheControl },
       });
     }
 
@@ -65,7 +70,7 @@ export const GET = gateway.route.authed(
       return new Response(photo.stream, {
         headers: {
           "Content-Type": photo.contentType,
-          "Cache-Control": CACHE_CONTROL,
+          "Cache-Control": cacheControl,
           ETag: etag,
         },
       });
@@ -79,7 +84,7 @@ export const GET = gateway.route.authed(
     return new Response(new Uint8Array(resizedBuffer), {
       headers: {
         "Content-Type": "image/webp",
-        "Cache-Control": CACHE_CONTROL,
+        "Cache-Control": cacheControl,
         ETag: etag,
       },
     });

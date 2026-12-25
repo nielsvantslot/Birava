@@ -112,3 +112,8 @@ export async function getRecentDrinkHistory(
   });
   return entries.map(toDrinkEntry);
 }
+
+/** Whether one of the user's check-ins shows this stored photo. */
+export async function isPhotoInUse(userId: string, photoUrl: string): Promise<boolean> {
+  return (await db.drinkEntry.count({ where: { userId, photoUrl } })) > 0;
+}

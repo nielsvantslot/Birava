@@ -41,6 +41,14 @@ export async function sendCrewInvite(
     return { error: "Already a member of this crew" };
   }
 
+  // Accepting an invite lifts a ban, so only the people who may re-admit someone can invite them.
+  if (actorMembership.role === "MEMBER") {
+    const banned = await db.groupBan.findUnique({
+      where: { groupId_userId: { groupId: input.groupId, userId: input.invitedUserId } },
+    });
+    if (banned) return { error: "Only the owner or an admin can invite someone who was removed" };
+  }
+
   const mutual = await isMutualFollow(actorId, input.invitedUserId);
   if (!mutual) return { error: "You can only invite people you mutually follow" };
 

@@ -19,14 +19,17 @@ export class SharpImageProcessor implements IImageProcessor {
 
   /** Format-normalizes (HEIC→JPEG), validates size, then resizes/strips/re-encodes. */
   async processUpload(file: File): Promise<ProcessedImage> {
+    // Before conversion, not after: decoding a HEIC is the expensive part the limit is there to bound.
+    this.assertSize(file);
     const normalized = await this.normalizeHeic(file);
-    if (normalized.size > this.config.maxInputBytes) {
-      const maxMb = Math.round(this.config.maxInputBytes / (1024 * 1024));
-      throw new PhotoTooLargeError(`Photo is too large. Please use a file under ${maxMb}MB.`);
-    }
-
     const inputBuffer = Buffer.from(await normalized.arrayBuffer());
     return this.encode(inputBuffer, normalized.name);
+  }
+
+  private assertSize(file: File): void {
+    if (file.size <= this.config.maxInputBytes) return;
+    const maxMb = Math.round(this.config.maxInputBytes / (1024 * 1024));
+    throw new PhotoTooLargeError(`Photo is too large. Please use a file under ${maxMb}MB.`);
   }
 
   /** Re-encodes bytes that were already accepted once — no HEIC-normalize or size validation. */
@@ -43,7 +46,12 @@ export class SharpImageProcessor implements IImageProcessor {
     if (!HeicFileDetector.isHeic(file)) return file;
 
     const inputBuffer = Buffer.from(await file.arrayBuffer());
-    const outputBuffer = await convert({ buffer: inputBuffer, format: "JPEG", quality });
+    let outputBuffer;
+    try {
+      outputBuffer = await convert({ buffer: inputBuffer, format: "JPEG", quality });
+    } catch {
+      throw new UnreadablePhotoError("Couldn't read that photo. Try a different file.");
+    }
 
     const baseName = file.name.replace(/\.(heic|heif)$/i, "") || "photo";
     return new File([Uint8Array.from(outputBuffer)], `${baseName}.jpg`, { type: "image/jpeg" });

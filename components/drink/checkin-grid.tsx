@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
-import { drinkPhotoSrc } from "@/lib/utils";
+import { useDialog } from "@/components/ui/use-dialog";
 
 export type CheckinTile = {
   id: string;
@@ -14,7 +14,8 @@ export type CheckinTile = {
   sub: string;
   /** Full "drink · venue · time" line — shown in the lightbox. */
   caption: string;
-  hasPhoto: boolean;
+  /** Versioned URLs of the photo (drinkPhotoSrc), built on the server so the stored URL itself never gets here. */
+  photo: { thumbSrc: string; fullSrc: string } | null;
   /** Tiny base64 blur placeholder, if the photo has one. */
   lqip: string | null;
   /** Edit link, only for the session owner. */
@@ -33,17 +34,6 @@ export function CheckinGrid({ items }: { items: CheckinTile[] }) {
     [items.length]
   );
 
-  useEffect(() => {
-    if (openIndex === null) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") close();
-      else if (e.key === "ArrowLeft") step(-1);
-      else if (e.key === "ArrowRight") step(1);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [openIndex, close, step]);
-
   if (items.length === 0) return null;
 
   const current = openIndex !== null ? items[openIndex] : null;
@@ -60,9 +50,9 @@ export function CheckinGrid({ items }: { items: CheckinTile[] }) {
             aria-label={`View check-in: ${item.caption}`}
           >
             <span className="grid-item-badge">{item.order}</span>
-            {item.hasPhoto && (
+            {item.photo && (
               <Image
-                src={drinkPhotoSrc(item.id, "thumb")}
+                src={item.photo.thumbSrc}
                 alt={item.caption}
                 fill
                 unoptimized
@@ -79,72 +69,100 @@ export function CheckinGrid({ items }: { items: CheckinTile[] }) {
         ))}
       </div>
 
-      {current && (
-        <div
-          className="lightbox"
-          role="dialog"
-          aria-modal="true"
-          onClick={close}
-        >
-          <button
-            className="lightbox-close"
-            onClick={close}
-            aria-label="Close"
-          >
-            ×
-          </button>
-          {items.length > 1 && (
-            <button
-              className="lightbox-nav prev"
-              onClick={(e) => {
-                e.stopPropagation();
-                step(-1);
-              }}
-              aria-label="Previous check-in"
-            >
-              ‹
-            </button>
-          )}
-          <figure onClick={(e) => e.stopPropagation()}>
-            {current.hasPhoto ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={drinkPhotoSrc(current.id)} alt={current.caption} />
-            ) : (
-              <div className="lightbox-card">
-                <b>{current.title}</b>
-                <span>{current.sub}</span>
-              </div>
-            )}
-            <figcaption>
-              {current.caption}
-              {current.editHref && (
-                <>
-                  {" "}
-                  ·{" "}
-                  <a
-                    href={current.editHref}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    Edit
-                  </a>
-                </>
-              )}
-            </figcaption>
-          </figure>
-          {items.length > 1 && (
-            <button
-              className="lightbox-nav next"
-              onClick={(e) => {
-                e.stopPropagation();
-                step(1);
-              }}
-              aria-label="Next check-in"
-            >
-              ›
-            </button>
-          )}
-        </div>
-      )}
+      {current && <Lightbox current={current} showNav={items.length > 1} onClose={close} onStep={step} />}
     </>
+  );
+}
+
+function Lightbox({
+  current,
+  showNav,
+  onClose,
+  onStep,
+}: {
+  current: CheckinTile;
+  showNav: boolean;
+  onClose: () => void;
+  onStep: (delta: number) => void;
+}) {
+  const dialogRef = useDialog(onClose);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "ArrowLeft") onStep(-1);
+      else if (e.key === "ArrowRight") onStep(1);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onStep]);
+
+  return (
+    <div
+      className="lightbox"
+      ref={dialogRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label={current.caption}
+      onClick={onClose}
+    >
+      <button
+        className="lightbox-close"
+        onClick={onClose}
+        aria-label="Close"
+      >
+        ×
+      </button>
+      {showNav && (
+        <button
+          className="lightbox-nav prev"
+          onClick={(e) => {
+            e.stopPropagation();
+            onStep(-1);
+          }}
+          aria-label="Previous check-in"
+        >
+          ‹
+        </button>
+      )}
+      <figure onClick={(e) => e.stopPropagation()}>
+        {current.photo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={current.photo.fullSrc} alt={current.caption} />
+        ) : (
+          <div className="lightbox-card">
+            <b>{current.title}</b>
+            <span>{current.sub}</span>
+          </div>
+        )}
+        <figcaption>
+          {current.caption}
+          {current.editHref && (
+            <>
+              {" "}
+              ·{" "}
+              <a
+                href={current.editHref}
+                onClick={(e) => e.stopPropagation()}
+              >
+                Edit
+              </a>
+            </>
+          )}
+        </figcaption>
+      </figure>
+      {showNav && (
+        <button
+          className="lightbox-nav next"
+          onClick={(e) => {
+            e.stopPropagation();
+            onStep(1);
+          }}
+          aria-label="Next check-in"
+        >
+          ›
+        </button>
+      )}
+    </div>
   );
 }

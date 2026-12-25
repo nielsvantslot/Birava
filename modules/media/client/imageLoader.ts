@@ -9,5 +9,5 @@ import type { ImageLoaderProps } from "next/image";
  * `unoptimized` (checkin-grid.tsx) are untouched by this.
  */
 export default function photoLoader({ src, width }: ImageLoaderProps): string {
-  return `${src}?w=${width}`;
+  return `${src}${src.includes("?") ? "&" : "?"}w=${width}`;
 }

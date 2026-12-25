@@ -1,18 +1,24 @@
 import { db } from "@/lib/db";
-import { FollowUserDTO, UnfollowUserDTO } from "@/lib/dtos";
+import { PrismaErrors } from "@/lib/PrismaErrors";
+import { ActionResultDTO, FollowUserDTO, UnfollowUserDTO } from "@/lib/dtos";
 import { queueNotifications } from "@/modules/notifications/server/notify";
 
 export async function followUser(
   followerId: string,
   input: FollowUserDTO,
   actor: { username: string; avatarUrl: string | null }
-): Promise<void> {
+): Promise<ActionResultDTO> {
+  if (followerId === input.targetUserId) return { error: "You can't follow yourself" };
+
   try {
     await db.follow.create({
       data: { followerId, followingId: input.targetUserId },
     });
-  } catch {
-    throw new Error("Failed to follow user");
+  } catch (error) {
+    // Already following: nothing to change, and nobody to notify a second time.
+    if (PrismaErrors.isUniqueViolation(error)) return {};
+    if (PrismaErrors.isMissingReference(error)) return { error: "User not found" };
+    throw error;
   }
 
   queueNotifications([
@@ -24,6 +30,7 @@ export async function followUser(
       actorAvatarUrl: actor.avatarUrl,
     },
   ]);
+  return {};
 }
 
 export async function unfollowUser(followerId: string, input: UnfollowUserDTO): Promise<void> {

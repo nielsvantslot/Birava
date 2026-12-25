@@ -80,7 +80,7 @@ export class SocialRoutes {
       summary: "Follow someone (following again changes nothing)",
       request: { params: idParam },
       middleware: [guards.requireUser],
-      responses: { 204: { description: "Following" }, ...V1Responses.errors(400, 401, 409, 429) },
+      responses: { 204: { description: "Following" }, ...V1Responses.errors(400, 401, 404, 409, 429) },
     }));
     app.openapi(follow, async (c) => {
       V1Result.assertOk((await followUser({ targetUserId: c.req.valid("param").id })) ?? {});

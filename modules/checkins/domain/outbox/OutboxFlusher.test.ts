@@ -228,6 +228,28 @@ describe("OutboxFlusher", () => {
     expect(sent.map((s) => s.clientId)).toEqual(["first", "second"]);
     expect(storage.rows.size).toBe(0);
   });
+
+  it("reruns for whoever asked mid-flight, so signing in as someone else does not strand their entries", async () => {
+    let release: (() => void) | undefined;
+    const { storage, sent, flusher } = setup({
+      send: (r) =>
+        r.clientId === "first"
+          ? new Promise((resolve) => {
+              release = () => resolve({ ok: true, achievementUnlocked: false });
+            })
+          : Promise.resolve({ ok: true, achievementUnlocked: false }),
+    });
+    await storage.add(entry({ id: "first", userId: "u1" }));
+    await storage.add(entry({ id: "other", userId: "u2" }));
+
+    const running = flusher.flush("u1");
+    await vi.advanceTimersByTimeAsync(0);
+    await flusher.flush("u2");
+    release?.();
+    await running;
+
+    expect(sent.map((s) => [s.clientId, s.userId])).toEqual([["first", "u1"], ["other", "u2"]]);
+  });
 });
 
 describe("the outbox domain has no platform dependency", () => {

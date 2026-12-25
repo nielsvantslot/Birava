@@ -1,19 +1,13 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useSignOut } from "@/components/layout/use-sign-out";
 
 export function SignOutButton() {
-  const router = useRouter();
-
-  const handleSignOut = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
-  };
+  const { signOut, signingOut } = useSignOut();
 
   return (
-    <button className="btn btn-ghost" onClick={handleSignOut}>
-      Sign out
+    <button className="btn btn-ghost" onClick={signOut} disabled={signingOut}>
+      {signingOut ? "Signing out…" : "Sign out"}
     </button>
   );
 }

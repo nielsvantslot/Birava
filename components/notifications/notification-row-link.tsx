@@ -2,6 +2,7 @@
 
 import { useTransition, type ReactNode } from "react";
 import Link from "next/link";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import { markNotificationOpenedAction } from "@/modules/notifications/actions/notificationController";
 
 /**
@@ -31,7 +32,7 @@ export function NotificationRowLink({
       className={className}
       style={style}
       prefetch={false}
-      onClick={() => startTransition(async () => { await markNotificationOpenedAction(id); })}
+      onClick={() => startTransition(async () => { await ActionCaller.run(() => markNotificationOpenedAction(id)); })}
     >
       {children}
     </Link>

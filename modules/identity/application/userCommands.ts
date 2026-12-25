@@ -1,9 +1,11 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { BestEffort } from "@/lib/logging/BestEffort";
+import { LoggerFactory } from "@/lib/logging/LoggerFactory";
 import { hashPassword } from "@/modules/identity/application/password";
 import { avatarPhotoService } from "@/modules/media/server/avatarPhoto";
 import { drinkPhotoService } from "@/modules/media/server/photoUpload";
-import { deleteGroup } from "@/modules/crews";
+import { shareImageCache } from "@/modules/sessions";
 import { VISIBLE_USER_WHERE } from "@/modules/identity/server/userVisibility";
 import {
   AccountPurgeResultDTO,
@@ -13,14 +15,21 @@ import {
   UpdateProfileDTO,
 } from "@/lib/dtos";
 
+const logger = LoggerFactory.create("identity");
+const afterCommit = new BestEffort(logger);
+
+/** Shared by signup and the profile form, so a rename can't produce a name signup would have refused. */
+function usernameError(username: string): string | null {
+  return username.length < 2 || username.length > 30 ? "Username must be between 2 and 30 characters." : null;
+}
+
 export async function createUser(input: CreateUserDTO): Promise<ActionResultDTO> {
   const username = input.username.trim();
   const email = input.email.trim().toLowerCase();
   const password = input.password;
 
-  if (username.length < 2 || username.length > 30) {
-    return { error: "Username must be between 2 and 30 characters." };
-  }
+  const invalidUsername = usernameError(username);
+  if (invalidUsername) return { error: invalidUsername };
 
   if (!email) {
     return { error: "Email is required." };
@@ -80,6 +89,8 @@ export async function updateProfileUsername(
   input: UpdateProfileDTO
 ): Promise<ActionResultDTO> {
   const username = input.username.trim();
+  const invalidUsername = usernameError(username);
+  if (invalidUsername) return { error: invalidUsername };
 
   try {
     await db.user.update({
@@ -120,8 +131,9 @@ export async function updateProfileAvatar(
 
   // Mirrors updateDrinkEntry (modules/checkins/application/drinkEntryCommands.ts) — only
   // clean up the old blob once the new one is durably saved, never before.
-  if (existing?.avatarUrl && existing.avatarUrl !== avatarUrl) {
-    await avatarPhotoService.remove(existing.avatarUrl, userId);
+  const replacedUrl = existing?.avatarUrl;
+  if (replacedUrl && replacedUrl !== avatarUrl) {
+    await afterCommit.run("replaced avatar cleanup", () => avatarPhotoService.remove(replacedUrl, userId));
   }
 
   return {};
@@ -171,29 +183,29 @@ export async function finalizeAvatarUpload(userId: string, rawUrl: string): Prom
  * purgeExpiredDeletedAccounts (in case ownership was somehow reacquired
  * between request and purge).
  */
-async function releaseOwnedCrews(userId: string): Promise<void> {
-  const ownedGroups = await db.group.findMany({
+async function releaseOwnedCrews(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+  const ownedGroups = await tx.group.findMany({
     where: { ownerId: userId },
     select: { id: true },
   });
 
   for (const group of ownedGroups) {
-    const successor = await db.groupMember.findFirst({
+    const successor = await tx.groupMember.findFirst({
       where: { groupId: group.id, userId: { not: userId }, user: VISIBLE_USER_WHERE },
       orderBy: { joinedAt: "asc" },
     });
 
     if (!successor) {
-      await deleteGroup(userId, { groupId: group.id });
+      await tx.group.delete({ where: { id: group.id } });
       continue;
     }
 
-    await db.group.update({ where: { id: group.id }, data: { ownerId: successor.userId } });
-    await db.groupMember.update({
+    await tx.group.update({ where: { id: group.id }, data: { ownerId: successor.userId } });
+    await tx.groupMember.update({
       where: { groupId_userId: { groupId: group.id, userId: successor.userId } },
       data: { role: "OWNER" },
     });
-    await db.groupMember.update({
+    await tx.groupMember.update({
       where: { groupId_userId: { groupId: group.id, userId } },
       data: { role: "MEMBER" },
     });
@@ -203,22 +215,20 @@ async function releaseOwnedCrews(userId: string): Promise<void> {
 /**
  * Starts the 7-day GDPR-erasure grace period (see prisma/schema.prisma's
  * User.deletionRequestedAt doc comment). Releases any crew this user owns
- * (releaseOwnedCrews above), then logs the account out everywhere. The
- * session wipe and the deletionRequestedAt write are wrapped in one
- * transaction (matching the array-form db.$transaction already used in
- * modules/crews/application/groupCommands.ts) specifically to close the gap a login on
- * another device could otherwise race through between the two — without it,
- * a session created between "delete all sessions" and "flag the account"
- * would survive untouched even though the account is now hidden and
- * counting down to purge.
+ * (releaseOwnedCrews above), logs the account out everywhere and drops its
+ * push subscriptions (a signed-out device must not keep showing this
+ * account's notifications). All in one transaction: a failure can't give
+ * crews away without flagging the account, and a login on another device
+ * can't slip a session in between the wipe and the flag. Cancelling the
+ * deletion therefore needs push to be switched on again.
  */
 export async function requestAccountDeletion(userId: string): Promise<ActionResultDTO> {
-  await releaseOwnedCrews(userId);
-
-  await db.$transaction([
-    db.session.deleteMany({ where: { userId } }),
-    db.user.update({ where: { id: userId }, data: { deletionRequestedAt: new Date() } }),
-  ]);
+  await db.$transaction(async (tx) => {
+    await releaseOwnedCrews(tx, userId);
+    await tx.session.deleteMany({ where: { userId } });
+    await tx.pushSubscription.deleteMany({ where: { userId } });
+    await tx.user.update({ where: { id: userId }, data: { deletionRequestedAt: new Date() } });
+  });
 
   return {};
 }
@@ -247,27 +257,62 @@ export async function cancelAccountDeletion(userId: string): Promise<boolean> {
 const MAX_ACCOUNTS_PURGED_PER_RUN = 25;
 const DELETION_GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** The stored files that belong to an account, collected before its rows are gone. */
+type AccountBlobs = { photoUrls: string[]; avatarUrl: string | null; shareImageUrls: string[] };
+
+/**
+ * Erases one account's rows, or returns null when it is no longer due.
+ *
+ * The user row is locked first and the due check made under that lock, so
+ * cancelAccountDeletion (a login) either lands before it, and nothing at all
+ * happens to the account, or waits and finds the account gone. Nothing
+ * irreversible may happen before that check: blobs in particular are only
+ * deleted by the caller, after this commits.
+ *
+ * Everything else cascades from the User row (see prisma/schema.prisma), with
+ * one exception: Notification.actorId is a denormalized snapshot with no FK,
+ * so the erased user's name and avatar would live on in other people's
+ * notification history. Those are scrubbed here. Crews were released at
+ * request time already; doing it again covers one acquired since.
+ */
+async function eraseAccountIfStillDue(userId: string, cutoff: Date): Promise<AccountBlobs | null> {
+  return db.$transaction(async (tx) => {
+    const due = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "User" WHERE id = ${userId}::uuid AND "deletionRequestedAt" <= ${cutoff} FOR UPDATE`;
+    if (due.length === 0) return null;
+
+    const [user, entries, sessions] = await Promise.all([
+      tx.user.findUniqueOrThrow({ where: { id: userId }, select: { avatarUrl: true } }),
+      tx.drinkEntry.findMany({ where: { userId, photoUrl: { not: null } }, select: { photoUrl: true } }),
+      tx.drinkSession.findMany({
+        where: { userId },
+        select: { shareImageOpaqueUrl: true, shareImageTransparentUrl: true },
+      }),
+    ]);
+
+    await releaseOwnedCrews(tx, userId);
+    await tx.notification.updateMany({
+      where: { actorId: userId },
+      data: { actorUsername: null, actorAvatarUrl: null },
+    });
+    await tx.user.delete({ where: { id: userId } });
+
+    const isUrl = (url: string | null): url is string => url !== null;
+    return {
+      avatarUrl: user.avatarUrl,
+      photoUrls: entries.map((e) => e.photoUrl).filter(isUrl),
+      shareImageUrls: sessions.flatMap((s) => [s.shareImageOpaqueUrl, s.shareImageTransparentUrl]).filter(isUrl),
+    };
+  }, { timeout: 20_000 });
+}
+
 /**
  * The actual GDPR hard-delete, run on a schedule
  * (app/api/cron/purge-deleted-accounts/route.ts) for every account whose
- * requestAccountDeletion grace period has passed. DrinkEntry.photoLqip
- * is a base64 string stored inline in the row (not a blob), so only
- * DrinkEntry.photoUrl and User.avatarUrl need explicit blob deletion —
- * everything else cascades automatically once the User row goes (see
- * prisma/schema.prisma: Session, Follow, GroupMember, GroupBan,
- * GroupInvite, Cheer, Comment, PushSubscription, NotificationPreference,
- * ClientErrorLog, DrinkEntry, DrinkSession, and any crew still owned by
- * this user are all onDelete: Cascade). Crew ownership was already
- * resolved at request time (requestAccountDeletion above); releaseOwnedCrews
- * is called again here anyway as a defensive backstop, in case a crew was
- * somehow (re)acquired between request and purge.
- *
- * Notification is the one exception to "everything cascades": actorId is a
- * denormalized snapshot with no real FK (see its schema doc comment), so a
- * purged user's username/avatar would otherwise keep showing up forever in
- * *other* users' notification history ("X cheered your session") — real
- * erased-user PII surviving the erasure. Scrubbed explicitly below before
- * the user row goes, since nothing else will ever touch those rows again.
+ * requestAccountDeletion grace period has passed. Rows go first, in one
+ * transaction per account; the files follow. A file that can't be deleted (or
+ * a run cut off in between) is no longer referenced by any row, so
+ * cleanupOrphanedBlobs removes it on a later run.
  */
 export async function purgeExpiredDeletedAccounts(): Promise<AccountPurgeResultDTO> {
   const cutoff = new Date(Date.now() - DELETION_GRACE_PERIOD_MS);
@@ -280,48 +325,22 @@ export async function purgeExpiredDeletedAccounts(): Promise<AccountPurgeResultD
   let processed = 0;
   let failed = 0;
 
-  for (const account of dueAccounts) {
+  for (const { id } of dueAccounts) {
     try {
-      await releaseOwnedCrews(account.id);
-
-      const [entries, user] = await Promise.all([
-        db.drinkEntry.findMany({
-          where: { userId: account.id, photoUrl: { not: null } },
-          select: { photoUrl: true },
-        }),
-        db.user.findUnique({ where: { id: account.id }, select: { avatarUrl: true } }),
-      ]);
-
-      await Promise.all(
-        entries
-          .map((e) => e.photoUrl)
-          .filter((url): url is string => url !== null)
-          .map((url) => drinkPhotoService.remove(url, account.id))
+      const blobs = await eraseAccountIfStillDue(id, cutoff);
+      if (!blobs) continue;
+      processed++;
+      await afterCommit.run("erased account file cleanup", () =>
+        Promise.all([
+          ...blobs.photoUrls.map((url) => drinkPhotoService.remove(url, id)),
+          ...blobs.shareImageUrls.map((url) => shareImageCache.remove(url)),
+          ...(blobs.avatarUrl ? [avatarPhotoService.remove(blobs.avatarUrl, id)] : []),
+        ])
       );
-      if (user?.avatarUrl) {
-        await avatarPhotoService.remove(user.avatarUrl, account.id);
-      }
-
-      await db.notification.updateMany({
-        where: { actorId: account.id },
-        data: { actorUsername: null, actorAvatarUrl: null },
-      });
-
-      // A conditional deleteMany, not delete(where:{id}) — re-checks
-      // deletionRequestedAt is still set and still past cutoff as part of
-      // the same atomic statement, so a login that ran cancelAccountDeletion
-      // for this exact account in the gap between the findMany above and
-      // this delete can't be silently overridden: count === 0 means the
-      // user cancelled in the meantime, and this account is correctly left
-      // alone rather than purged anyway.
-      const { count } = await db.user.deleteMany({
-        where: { id: account.id, deletionRequestedAt: { lte: cutoff } },
-      });
-      if (count > 0) processed++;
-    } catch {
-      // One account's failure (a transient blob error) shouldn't abort the
-      // rest of the batch — it's still past its grace period tomorrow and
-      // gets picked up on the next run.
+    } catch (error) {
+      // One account's failure shouldn't abort the rest of the batch: it is
+      // still past its grace period and gets picked up on the next run.
+      logger.error("erasing an account failed", { userId: id, error });
       failed++;
     }
   }

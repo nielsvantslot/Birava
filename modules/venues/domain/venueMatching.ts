@@ -28,7 +28,7 @@ export function normalizeVenueName(name: string): string {
   return name.trim().toLowerCase();
 }
 
-function withinProximity(a: VenueCandidate, b: VenueCandidate): boolean {
+export function withinProximity(a: VenueCandidate, b: VenueCandidate): boolean {
   if (a.lat === null || a.lng === null || b.lat === null || b.lng === null) return false;
   return (
     Math.abs(a.lat - b.lat) <= PROXIMITY_THRESHOLD_DEG &&

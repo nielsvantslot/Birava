@@ -1339,7 +1339,7 @@
         "tags": [
           "checkins"
         ],
-        "summary": "Edit one of your check-ins",
+        "summary": "Edit one of your check-ins. A field you leave out keeps its value; null clears it",
         "security": [
           {
             "bearerAuth": []
@@ -1419,10 +1419,7 @@
                     ],
                     "maxLength": 20000
                   }
-                },
-                "required": [
-                  "drinkType"
-                ]
+                }
               }
             }
           }
@@ -3821,6 +3818,57 @@
               }
             }
           },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UNAUTHENTICATED",
+                            "FORBIDDEN",
+                            "NOT_FOUND",
+                            "VALIDATION_FAILED",
+                            "CONFLICT",
+                            "RATE_LIMITED",
+                            "ORIGIN_MISMATCH",
+                            "CLIENT_CLOSED",
+                            "UPSTREAM_FAILED",
+                            "INTERNAL"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "409": {
             "description": "Conflict, or an Idempotency-Key problem",
             "content": {
@@ -4361,7 +4409,10 @@
                         "type": "string"
                       },
                       "inviteCode": {
-                        "type": "string"
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       },
                       "memberCount": {
                         "type": "number"
@@ -4742,7 +4793,10 @@
                       "type": "string"
                     },
                     "inviteCode": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "createdAt": {
                       "type": "string"

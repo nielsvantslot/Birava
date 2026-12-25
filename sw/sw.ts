@@ -93,10 +93,13 @@ self.addEventListener("message", (event: ExtendableMessageEvent) => {
 
   if (data.type === "INVALIDATE_PAGES" && Array.isArray(data.urls)) {
     const keys = data.urls.map((u: string) => RequestClassifier.pageCacheKey(u));
+    // ignoreSearch: a changed page is changed under every query it was cached
+    // with (/dashboard?tab=you, not just /dashboard).
+    const evict = (cache: Cache) => Promise.all(keys.map((key: string) => cache.delete(key, { ignoreSearch: true })));
     event.waitUntil(
       Promise.all([
-        caches.open(CacheNames.RSC).then((cache) => Promise.all(keys.map((key: string) => cache.delete(key)))),
-        caches.open(CacheNames.NAV).then((cache) => Promise.all(keys.map((key: string) => cache.delete(key)))),
+        caches.open(CacheNames.RSC).then(evict),
+        caches.open(CacheNames.NAV).then(evict),
       ])
     );
     return;
@@ -157,19 +160,22 @@ self.addEventListener("fetch", (event: FetchEvent) => {
     return;
   }
 
-  // Avatars/photos: cache-first, since these are immutable at their URL —
-  // no fetch-first round trip needed the way pages need one for freshness.
+  // Avatars/photos: cache-first when the URL is versioned, since that pins the
+  // content — no fetch-first round trip needed the way pages need one for
+  // freshness. Unversioned ones go to the network, with the cache as the
+  // offline fallback.
   if (RequestClassifier.isMediaAsset(url)) {
     event.respondWith(
       caches.match(event.request, { cacheName: CacheNames.MEDIA }).then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request).then((response) => {
+        if (cached && RequestClassifier.isVersionedMedia(url)) return cached;
+        const fresh = fetch(event.request).then((response) => {
           if (response.ok) {
             const clone = response.clone();
             caches.open(CacheNames.MEDIA).then((cache) => cache.put(event.request, clone));
           }
           return response;
         });
+        return cached ? fresh.catch(() => cached) : fresh;
       })
     );
     return;
@@ -182,6 +188,13 @@ self.addEventListener("fetch", (event: FetchEvent) => {
   if (isPageContent) {
     const rsc = RequestClassifier.isRscRequest(event.request.headers, url);
     const cacheKey = RequestClassifier.pageCacheKey(url);
+
+    if (RequestClassifier.mustBeFresh(url)) {
+      if (!rsc) {
+        event.respondWith(fetch(event.request).catch(() => caches.match(CacheNames.OFFLINE_URL) as Promise<Response>));
+      }
+      return;
+    }
 
     if (rsc) {
       // Client-side <Link> transitions: stale-while-revalidate, not

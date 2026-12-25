@@ -7,6 +7,8 @@ import { BeerGlassIcon } from "@/components/drink/beer-glass-icon";
 interface RecentSessionsListProps {
   sessions: DrinkSession[];
   tz: string;
+  /** The viewer's own sessions get the accent mark; anyone else's stay ink. */
+  isSelf: boolean;
 }
 
 /**
@@ -17,7 +19,7 @@ interface RecentSessionsListProps {
  * since those genuinely differ (own profile hides the whole section when
  * empty; a public profile says "No sessions yet.").
  */
-export function RecentSessionsList({ sessions, tz }: RecentSessionsListProps) {
+export function RecentSessionsList({ sessions, tz, isSelf }: RecentSessionsListProps) {
   return (
     <>
       {sessions.map((session) => {
@@ -39,7 +41,7 @@ export function RecentSessionsList({ sessions, tz }: RecentSessionsListProps) {
             style={{ textDecoration: "none", color: "inherit" }}
             prefetch={false}
           >
-            <div className="rowmark">
+            <div className={isSelf ? "rowmark" : "rowmark other"}>
               <BeerGlassIcon />
             </div>
             <div className="grow">

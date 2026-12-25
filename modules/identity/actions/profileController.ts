@@ -13,7 +13,8 @@ export const updateProfileUsername = gateway.action.authed(
     const result = await updateProfileUsernameCommand(user.id, input);
     if (!result.error) {
       revalidatePath("/profile");
-      revalidatePath(`/profile/${input.username.trim()}`);
+      // The route, not one address: the old name's page has to go as well.
+      revalidatePath("/profile/[username]", "page");
     }
     return result;
   }

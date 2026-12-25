@@ -2,6 +2,7 @@ import { PhotoUploadRouteHandlers } from "@/modules/photo-upload/PhotoUploadRout
 import { drinkPhotoService } from "@/modules/media/server/photoUpload";
 import { UploadErrorMapper } from "@/modules/media/server/UploadErrorMapper";
 import { uploadFileForm, uploadUrlInput } from "@/modules/media/contract/uploadContract";
+import { isPhotoInUse } from "@/modules/checkins/server/drinkEntryQueries";
 import { gateway } from "@/modules/identity/server/gateway";
 
 // Local dev only (disk storage has no direct-upload capability) — production
@@ -14,8 +15,13 @@ export const POST = gateway.route.authed(
     )
 );
 
+// A cancelled queue entry may have been saved after all (its response was
+// lost), and that check-in needs its photo.
 export const DELETE = gateway.route.authed(
   { name: "uploads.drink-photo.delete", body: uploadUrlInput, invalidMessage: "Invalid request body." },
   ({ user, input }) =>
-    UploadErrorMapper.run(() => PhotoUploadRouteHandlers.remove(drinkPhotoService, { url: input.body.url, ownerId: user.id }))
+    UploadErrorMapper.run(async () => {
+      if (await isPhotoInUse(user.id, input.body.url)) return { success: true };
+      return PhotoUploadRouteHandlers.remove(drinkPhotoService, { url: input.body.url, ownerId: user.id });
+    })
 );

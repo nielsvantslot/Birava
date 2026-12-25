@@ -1,13 +1,12 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { SessionCard } from "@/components/drink/session-card";
+import { FeedPager, type FeedCursor, type FeedPage } from "@/lib/feed/FeedPager";
 import { ApiClient } from "@/lib/gateway/ApiClient";
 import type { FeedSessionsPage } from "@/modules/checkins/server/drinkReads";
 import type { DrinkSession } from "@/modules/sessions/domain/sessions";
 import type { CheerState } from "@/modules/social/server/cheerQueries";
-
-type Cursor = { endedAt: string; id: string };
 
 /**
  * The dashboard feed, with Instagram-style infinite scroll: the initial page
@@ -15,6 +14,10 @@ type Cursor = { endedAt: string; id: string };
  * nears the bottom. Fetches GET /api/feed — the same function and page shape
  * the initial server render used, so there's exactly one way a page of feed
  * data gets assembled.
+ *
+ * The server-rendered first page stays the source of truth: when a refresh or
+ * a server action renders it again, its new sessions and counts replace the
+ * old ones, and pages already scrolled into view are kept (FeedPager).
  *
  * Keyed by the caller on `onlyOwn` (see page.tsx) so switching tabs remounts
  * this component fresh instead of needing an effect to reset paginated state
@@ -34,23 +37,35 @@ export function DashboardFeed({
   initialSessions: DrinkSession[];
   initialCheers: FeedSessionsPage["cheers"];
   initialCommentCounts: FeedSessionsPage["commentCounts"];
-  initialNextCursor: Cursor | null;
+  initialNextCursor: FeedCursor | null;
   tz: string;
   currentUserId: string;
   onlyOwn: boolean;
   legendVenue: string | null;
   newestOwnId: string | undefined;
 }) {
-  const [sessions, setSessions] = useState(initialSessions);
-  const [cheers, setCheers] = useState(() => new Map<string, CheerState>(initialCheers));
-  const [commentCounts, setCommentCounts] = useState(() => new Map<string, number>(initialCommentCounts));
-  const [cursor, setCursor] = useState(initialNextCursor);
+  const firstPage: FeedPage<DrinkSession, CheerState> = {
+    sessions: initialSessions,
+    cheers: initialCheers,
+    commentCounts: initialCommentCounts,
+    nextCursor: initialNextCursor,
+  };
+  const [feed, setFeed] = useState(firstPage);
+  // A new array means the server rendered the page again.
+  const [renderedSessions, setRenderedSessions] = useState(initialSessions);
+  if (renderedSessions !== initialSessions) {
+    setRenderedSessions(initialSessions);
+    setFeed(FeedPager.refresh(feed, firstPage));
+  }
+  const { sessions, nextCursor: cursor } = feed;
+  const cheers = useMemo(() => new Map(feed.cheers), [feed.cheers]);
+  const commentCounts = useMemo(() => new Map(feed.commentCounts), [feed.commentCounts]);
   const [failed, setFailed] = useState(false);
   const [isPending, startTransition] = useTransition();
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!cursor || isPending) return;
+    if (!cursor || isPending || failed) return;
     const el = sentinelRef.current;
     if (!el) return;
 
@@ -65,13 +80,10 @@ export function DashboardFeed({
               beforeEndedAt: cursor.endedAt,
               beforeId: cursor.id,
             });
-            setSessions((prev) => [...prev, ...page.sessions]);
-            setCheers((prev) => new Map([...prev, ...page.cheers]));
-            setCommentCounts((prev) => new Map([...prev, ...page.commentCounts]));
-            setCursor(page.nextCursor);
+            setFeed((current) => FeedPager.append(current, cursor, page));
           } catch {
             // Offline/network blip — stop auto-retrying so we don't spam
-            // failed requests; the sentinel simply stays put.
+            // failed requests; the button below takes over.
             setFailed(true);
           }
         });
@@ -82,7 +94,7 @@ export function DashboardFeed({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [cursor, isPending, onlyOwn]);
+  }, [cursor, isPending, failed, onlyOwn]);
 
   return (
     <>
@@ -126,6 +138,16 @@ export function DashboardFeed({
       {isPending && (
         <div style={{ textAlign: "center", padding: "20px 16px", fontSize: 13.5, color: "var(--ink-dim)" }}>
           Loading more…
+        </div>
+      )}
+      {cursor && failed && (
+        <div className="section" style={{ textAlign: "center" }}>
+          <p style={{ fontSize: 13.5, color: "var(--ink-dim)", marginBottom: 12 }}>
+            Couldn&apos;t load older sessions.
+          </p>
+          <button type="button" className="btn btn-ghost" onClick={() => setFailed(false)}>
+            Try again
+          </button>
         </div>
       )}
     </>

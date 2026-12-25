@@ -128,6 +128,6 @@ export function formatDate(date: Date, tz: string): string {
 }
 
 /** "September 2026" — a profile's "member since" line. */
-export function formatMemberSince(createdAt: string): string {
-  return new Date(createdAt).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+export function formatMemberSince(createdAt: string, tz: string): string {
+  return formatter("memberSince", tz, { month: "long", year: "numeric" }).format(new Date(createdAt));
 }

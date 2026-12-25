@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { updateProfileUsername } from "@/modules/identity/actions/profileController";
 import { PhotoUploadPreparer, PhotoUploader, PhotoMetadataStripFailedError } from "@/modules/photo-upload/client";
 import { AVATAR_MAX_DIMENSION, avatarUploadEndpoints } from "@/modules/media/domain/avatarPhotoConfig";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
+import { StalePages } from "@/lib/routes/StalePages";
+import { invalidateCachedPages } from "@/lib/swCache";
 import { showToast } from "@/components/ui/toast-pill";
 import { Avatar } from "@/components/ui/avatar";
 import { FieldError } from "@/components/ui/field-error";
@@ -48,6 +51,7 @@ export function ProfileEditForm({ userId, username, avatarUrl, supportsDirectUpl
         setError(result.error);
         return;
       }
+      invalidateCachedPages(StalePages.afterProfileEdit(username));
       router.refresh();
     } catch (err) {
       setError(err instanceof PhotoMetadataStripFailedError ? err.message : "Couldn't upload that image.");
@@ -68,12 +72,13 @@ export function ProfileEditForm({ userId, username, avatarUrl, supportsDirectUpl
     setError(null);
     setSaving(true);
     try {
-      const { error: updateError } = await updateProfileUsername({ username: trimmed });
+      const { error: updateError } = await ActionCaller.run(() => updateProfileUsername({ username: trimmed }));
       if (updateError) {
         setError(updateError === "unique constraint" ? "That username is taken." : updateError);
         return;
       }
       showToast("Profile updated.");
+      invalidateCachedPages(StalePages.afterProfileEdit(username, trimmed));
       router.refresh();
     } finally {
       setSaving(false);
@@ -139,6 +144,7 @@ export function ProfileEditForm({ userId, username, avatarUrl, supportsDirectUpl
         <input
           id="profile-username"
           value={usernameValue}
+          maxLength={30}
           onChange={(e) => setUsernameValue(e.target.value)}
         />
       </div>

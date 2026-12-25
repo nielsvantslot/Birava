@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Check, Pencil, X } from "lucide-react";
 import { renameSession } from "@/modules/checkins/actions/drinkController";
+import { ActionCaller } from "@/lib/gateway/ActionCaller";
 import { showToast } from "@/components/ui/toast-pill";
 import { invalidateCachedPages } from "@/lib/swCache";
 
@@ -46,10 +47,12 @@ export function SessionTitle({
       setEditing(false);
       setDisplayed(trimmed || defaultTitle);
       startTransition(async () => {
-        const result = await renameSession({ id: sessionId, name: trimmed || null });
+        const result = await ActionCaller.run(() => renameSession({ id: sessionId, name: trimmed || null }));
         if (result.error) {
           showToast(result.error);
           setDisplayed(prev);
+          // Back to the field with what was typed, so it can be retried.
+          setEditing(true);
           return;
         }
         invalidateCachedPages(result.revalidatedPaths ?? []);
@@ -70,6 +73,7 @@ export function SessionTitle({
             if (e.key === "Escape") setEditing(false);
           }}
           placeholder={defaultTitle}
+          aria-label="Session name"
         />
         <button type="button" className="act-title-edit" onClick={save} disabled={isPending} aria-label="Save name">
           <Check size={16} />

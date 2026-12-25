@@ -7,7 +7,7 @@ import { VISIBLE_USER_WHERE } from "@/modules/identity/server/userVisibility";
 /** Full user rows (not just ids) of everyone following `userId`, most recent first. */
 export async function getFollowers(userId: string): Promise<UserSummaryDTO[]> {
   const follows = await db.follow.findMany({
-    where: { followingId: userId },
+    where: { followingId: userId, follower: VISIBLE_USER_WHERE },
     select: { follower: AUTHOR_SELECT },
     orderBy: { createdAt: "desc" },
   });
@@ -17,7 +17,7 @@ export async function getFollowers(userId: string): Promise<UserSummaryDTO[]> {
 /** Full user rows (not just ids) of everyone `userId` follows, most recent first. */
 export async function getFollowing(userId: string): Promise<UserSummaryDTO[]> {
   const follows = await db.follow.findMany({
-    where: { followerId: userId },
+    where: { followerId: userId, following: VISIBLE_USER_WHERE },
     select: { following: AUTHOR_SELECT },
     orderBy: { createdAt: "desc" },
   });
@@ -26,8 +26,8 @@ export async function getFollowing(userId: string): Promise<UserSummaryDTO[]> {
 
 export async function getFollowCounts(profileId: string): Promise<FollowCountsDTO> {
   const [followers, following] = await Promise.all([
-    db.follow.count({ where: { followingId: profileId } }),
-    db.follow.count({ where: { followerId: profileId } }),
+    db.follow.count({ where: { followingId: profileId, follower: VISIBLE_USER_WHERE } }),
+    db.follow.count({ where: { followerId: profileId, following: VISIBLE_USER_WHERE } }),
   ]);
   return { followers, following };
 }

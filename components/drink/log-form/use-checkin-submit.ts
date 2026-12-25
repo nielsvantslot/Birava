@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { editDrink, deleteDrink } from "@/modules/checkins/actions/drinkController";
+import { CheckinPayloadBuilder } from "@/modules/checkins/client/CheckinPayloadBuilder";
 import { addPendingCheckin } from "@/modules/checkins/client/pendingCheckins";
 import { flushPendingCheckins } from "@/modules/checkins/client/syncPendingCheckins";
 import { showToast } from "@/components/ui/toast-pill";
@@ -52,13 +53,7 @@ export function useCheckinSubmit({
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const payload = () => ({
-    drinkName: fields.name.trim() || null,
-    drinkType: fields.type,
-    venue: fields.venue.trim() || null,
-    lat: fields.coords?.lat ?? null,
-    lng: fields.coords?.lng ?? null,
-  });
+  const payload = () => CheckinPayloadBuilder.build(fields, editEntry);
 
   const submitEdit = async (entry: DrinkEntry) => {
     const resolved = await photo.resolveForEdit(entry);

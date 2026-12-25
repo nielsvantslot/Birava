@@ -4,8 +4,7 @@ import { HERO_WIDTHS } from "./modules/media/domain/photoSizes";
 const SECURITY_HEADERS = [
   // CSP is set per-request in modules/identity/server/proxy-session.ts (needs a fresh nonce
   // each time) — everything else here is static and safe to apply globally,
-  // including to api/ routes and static assets that middleware's matcher
-  // skips for the CSP/auth pass.
+  // including to the static assets that middleware's matcher skips.
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   // Legacy fallback for browsers that predate CSP's frame-ancestors; nothing

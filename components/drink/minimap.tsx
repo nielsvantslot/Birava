@@ -6,7 +6,9 @@ import type { MapPoint } from "@/components/drink/session-map";
  * treatment (grid, accent path, start/end dots). Not a tile map on purpose:
  * at this size tiles are noise.
  */
-export function Minimap({ points }: { points: MapPoint[] }) {
+export function Minimap({ points, isSelf }: { points: MapPoint[]; isSelf: boolean }) {
+  // Accent is for the viewer's own data only.
+  const color = isSelf ? "#A9C641" : "#EEF2E7";
   const xs = points.map((p) => p.lng);
   const ys = points.map((p) => p.lat);
   const minX = Math.min(...xs);
@@ -42,13 +44,13 @@ export function Minimap({ points }: { points: MapPoint[] }) {
         <path
           d={path}
           fill="none"
-          stroke="#A9C641"
+          stroke={color}
           strokeWidth="2.5"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
       )}
-      <circle cx={start.x} cy={start.y} r="3" fill="#A9C641" />
+      <circle cx={start.x} cy={start.y} r="3" fill={color} />
       {route.length > 1 && <circle cx={end.x} cy={end.y} r="3" fill="#EEF2E7" />}
     </svg>
   );

@@ -48,4 +48,10 @@ describe("NotificationMapper.toDTO", () => {
     const cheer = NotificationMapper.toDTO(row({ type: "CHEER", entryId: "session-1" }));
     expect(cheer.inviteId).toBeNull();
   });
+
+  it("carries the invite status, null when the invite is gone", () => {
+    const invite = row({ type: "CREW_INVITE", entryId: "invite-1", groupId: "group-1", groupName: "Tuscany" });
+    expect(NotificationMapper.toDTO(invite, "ACCEPTED").inviteStatus).toBe("ACCEPTED");
+    expect(NotificationMapper.toDTO(invite).inviteStatus).toBeNull();
+  });
 });

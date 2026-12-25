@@ -27,9 +27,6 @@ export function CrewDetailView({
   const you = scores.find((s) => s.userId === currentUserId);
   const usernameById = new Map(scores.map((s) => [s.userId, s.username]));
   const isClosed = !!crew.closedAt;
-  // Same rule gates sharing the invite code and sending an in-app invite —
-  // any member when PUBLIC, owner/admin only when PRIVATE (#162).
-  const canInvite = crew.visibility === "PUBLIC" || crew.viewerRole !== "MEMBER";
 
   return (
     <>
@@ -72,8 +69,9 @@ export function CrewDetailView({
               {crew.memberCount} member
               {PluralFormatter.suffix(crew.memberCount)}
               {/* A closed crew stops accepting new members, so the code that
-                  no longer works shouldn't be offered here either. */}
-              {canInvite && !isClosed && (
+                  no longer works shouldn't be offered here either. The server
+                  leaves the code out for a viewer who may not share it (#162). */}
+              {crew.inviteCode && !isClosed && (
                 <>
                   {" "}
                   · <CopyCodeChip code={crew.inviteCode} />

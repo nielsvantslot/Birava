@@ -80,6 +80,22 @@ describe("NotificationDispatcher", () => {
     expect(push.sent[0]?.payload.id).toBe("n-1");
   });
 
+  it("lets a session reminder expire within the hour, and anything else after a day", async () => {
+    const { push, dispatcher } = setup();
+
+    await dispatcher.dispatch([cheer("alice", { type: "SESSION_REMINDER" }), cheer("bob")]);
+
+    expect(push.sent.map((s) => s.payload.ttlSeconds)).toEqual([60 * 60, 24 * 60 * 60]);
+  });
+
+  it("encodes a username in the link", async () => {
+    const { push, dispatcher } = setup();
+
+    await dispatcher.dispatch([cheer("alice", { type: "FOLLOW", actorUsername: "a/b?" })]);
+
+    expect(push.sent[0]?.payload.url).toBe("/profile/a%2Fb%3F");
+  });
+
   it("does nothing for an empty batch", async () => {
     const { notifications, push, dispatcher } = setup();
 

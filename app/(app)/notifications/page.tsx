@@ -50,7 +50,7 @@ async function PushNudgeLoader() {
 
   return (
     <div className="callout" style={{ margin: "16px" }}>
-      <div className="mark">
+      <div className="mark" style={{ color: "var(--accent)" }}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
           <path d="M13.7 21a2 2 0 01-3.4 0"></path>
@@ -86,6 +86,9 @@ async function NotificationListLoader() {
           const avatar = (
             <div className="rowmark">
               {n.actorAvatarUrl && n.actorId ? (
+                // No version: actorAvatarUrl is a snapshot from when the
+                // notification was written, so its hash would pin the old
+                // avatar. Without one the browser checks for a newer file.
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={avatarSrc(n.actorId)}
@@ -101,7 +104,7 @@ async function NotificationListLoader() {
             </div>
           );
 
-          if (n.type === "CREW_INVITE" && n.inviteId) {
+          if (n.type === "CREW_INVITE" && n.inviteId && n.inviteStatus) {
             return (
               <div key={n.id} className={cn("row", !n.read && "unread")}>
                 {avatar}
@@ -109,7 +112,7 @@ async function NotificationListLoader() {
                   <b>{n.message}</b>
                   <span>{timeAgo(new Date(n.createdAt), tz)}</span>
                 </div>
-                <CrewInviteActions inviteId={n.inviteId} />
+                <CrewInviteActions inviteId={n.inviteId} initialStatus={n.inviteStatus} />
               </div>
             );
           }

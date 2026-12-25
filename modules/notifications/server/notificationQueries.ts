@@ -13,7 +13,13 @@ export async function getNotifications(
     take: limit,
     skip: offset,
   });
-  return rows.map(NotificationMapper.toDTO);
+  const inviteIds = rows.flatMap((r) => (r.type === "CREW_INVITE" && r.entryId ? [r.entryId] : []));
+  const invites =
+    inviteIds.length === 0
+      ? []
+      : await db.groupInvite.findMany({ where: { id: { in: inviteIds } }, select: { id: true, status: true } });
+  const statusById = new Map(invites.map((i) => [i.id, i.status]));
+  return rows.map((r) => NotificationMapper.toDTO(r, r.entryId ? statusById.get(r.entryId) : null));
 }
 
 // AppLayout renders both the mobile header and the desktop sidebar on every

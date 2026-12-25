@@ -8,6 +8,7 @@ import { getFollowCounts, isFollowingUser } from "@/modules/social/server/social
 import { buildProfileStats } from "@/modules/sessions/domain/sessions";
 import { computeAchievements } from "@/modules/achievements/domain/achievements";
 import { decodeUsernameParam } from "@/lib/utils";
+import { ProfileRoute } from "@/lib/routes/ProfileRoute";
 import { formatMemberSince } from "@/lib/dates";
 import { FollowButton } from "@/components/drink/follow-button";
 import { ProfileHead } from "@/components/drink/profile-head";
@@ -46,7 +47,7 @@ export default async function PublicProfilePage({ params }: Props) {
       {/* Sessions are the hero unit app-wide — shown right after the head,
           ahead of achievements, not the other way around. */}
       <Suspense fallback={<RecentSessionsSkeleton />}>
-        <RecentSessionsLoader userId={targetUser.id} />
+        <RecentSessionsLoader userId={targetUser.id} isSelf={currentUser?.id === targetUser.id} />
       </Suspense>
 
       <Suspense fallback={null}>
@@ -84,22 +85,22 @@ async function PublicProfileMain({
       username={targetUser.username}
       avatarUrl={targetUser.avatarUrl}
       isDeveloper={targetUser.isDeveloper}
-      memberSince={formatMemberSince(targetUser.createdAt)}
+      memberSince={formatMemberSince(targetUser.createdAt, tz)}
       followers={followerCount}
       following={followingCount}
       stats={buildProfileStats(entries, tz)}
-      followersHref={`/profile/${targetUser.username}/followers`}
-      followingHref={`/profile/${targetUser.username}/following`}
+      followersHref={ProfileRoute.followers(targetUser.username)}
+      followingHref={ProfileRoute.following(targetUser.username)}
       action={
         !isOwnProfile && currentUser ? (
-          <FollowButton targetUserId={targetUser.id} initialIsFollowing={isFollowing} />
+          <FollowButton targetUserId={targetUser.id} targetUsername={targetUser.username} initialIsFollowing={isFollowing} />
         ) : undefined
       }
     />
   );
 }
 
-async function RecentSessionsLoader({ userId }: { userId: string }) {
+async function RecentSessionsLoader({ userId, isSelf }: { userId: string; isSelf: boolean }) {
   // Independent reads — run in parallel (F2). Fetched from the real
   // DrinkSession rows, not re-derived from raw check-ins — a session's id
   // is permanent once created, so recomputing it from raw check-ins could
@@ -120,7 +121,7 @@ async function RecentSessionsLoader({ userId }: { userId: string }) {
           No sessions yet.
         </p>
       ) : (
-        <RecentSessionsList sessions={recentSessions} tz={tz} />
+        <RecentSessionsList sessions={recentSessions} tz={tz} isSelf={isSelf} />
       )}
     </div>
   );
